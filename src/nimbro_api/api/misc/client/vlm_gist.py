@@ -59,6 +59,7 @@ default_settings = {
             "If you're unsure about an object's nature, include it anyway to the best of your ability.",
         'response_type': "json",
         'strict': False,
+        'allow_empty': False,
         'keys_required': ['label', 'description', 'box_2d'],
         'keys_required_types': ['str', 'str', 'box_yxyx[int1000]'],
         'keys_optional': [],
@@ -169,7 +170,8 @@ class VlmGist(Client):
                 - description_prompt_role (str): Role of the description prompt message. One of ["system", "user"].
                 - description_prompt (str): Content of the description prompt message.
                 - response_type (str): Expected response format of the completion. Use "json" to enable JSON mode during inference or "text" to use regular decoding and parse the generated string as JSON afterwards.
-                - strict (bool): If `True`, reject the entire structured description when any object has an invalid or missing required attribute. If `False`, discard invalid optional attributes and objects with invalid or missing required attributes, failing only when no valid objects remain.
+                - strict (bool): If `True`, reject the entire structured description when any object has an invalid or missing required attribute. If `False`, discard invalid optional attributes and objects with invalid or missing required attributes.
+                - allow_empty (bool): If `True`, an empty structured description is valid. If `False`, require at least one valid object.
                 - keys_required (list[str]): Non-empty list of required keys expected in each object of the structured description.
                 - keys_required_types (list[str]): Types for each required key, parallel to 'keys_required'.
                   Each element must be one of ["str", "bool", "int", "likert5", "likert7", "float", "unit", "list", "point_xy[int]", "point_yx[int]", "point_xy[int1000]", "point_yx[int1000]", "box_xyxy[int]", "box_yxyx[int]", "box_xyxy[int1000]", "box_yxyx[int1000]"].

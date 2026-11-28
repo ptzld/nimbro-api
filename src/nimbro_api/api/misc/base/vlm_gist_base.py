@@ -80,7 +80,7 @@ class VlmGistBase(ClientBase):
 
         # structured_description
         assert_type_value(obj=settings['structured_description'], type_or_value=dict, name="setting 'structured_description'")
-        assert_keys(obj=settings['structured_description'], keys=['skip', 'message_process', 'message_results', 'chat_completions', 'use_scene_description', 'system_prompt_role', 'system_prompt', 'image_prompt_role', 'image_prompt_detail', 'description_prompt_role', 'description_prompt', 'response_type', 'strict', 'keys_required', 'keys_required_types', 'keys_optional', 'keys_optional_types'], mode="match", name="setting 'structured_description'")
+        assert_keys(obj=settings['structured_description'], keys=['skip', 'message_process', 'message_results', 'chat_completions', 'use_scene_description', 'system_prompt_role', 'system_prompt', 'image_prompt_role', 'image_prompt_detail', 'description_prompt_role', 'description_prompt', 'response_type', 'strict', 'allow_empty', 'keys_required', 'keys_required_types', 'keys_optional', 'keys_optional_types'], mode="match", name="setting 'structured_description'")
 
         # structured_description.skip
         assert_type_value(obj=settings['structured_description']['skip'], type_or_value=bool, name="setting 'structured_description.skip'")
@@ -126,6 +126,9 @@ class VlmGistBase(ClientBase):
 
         # structured_description.strict
         assert_type_value(obj=settings['structured_description']['strict'], type_or_value=bool, name="setting 'structured_description.strict'")
+
+        # structured_description.allow_empty
+        assert_type_value(obj=settings['structured_description']['allow_empty'], type_or_value=bool, name="setting 'structured_description.allow_empty'")
 
         # structured_description.keys_required
         assert_type_value(obj=settings['structured_description']['keys_required'], type_or_value=list, name="setting 'structured_description.keys_required'")
@@ -1803,7 +1806,7 @@ class VlmGistBase(ClientBase):
 
             valid_description.append(valid_obj)
 
-        if len(valid_description) == 0:
+        if len(valid_description) == 0 and not settings['structured_description']['allow_empty']:
             return False, f"Expected structured description to contain at least one {'valid ' if len(description) == 0 else ''}object.", data
 
         if data['structured_description']['raw'] == valid_description:

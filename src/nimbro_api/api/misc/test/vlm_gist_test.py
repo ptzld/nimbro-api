@@ -101,7 +101,7 @@ def assert_result(success, message, result, settings):
                         assert_log(expression='settings' in result[key], message="Expected key 'settings' in key 'structured_description' in result for non-worker result.")
                     if 'settings' in result[key]:
                         assert_type_value(obj=result[key]['settings'], type_or_value=dict, name="key 'settings' in key 'structured_description' in result")
-                        for s_name in ['skip', 'use_scene_description', 'system_prompt_role', 'system_prompt', 'image_prompt_role', 'image_prompt_detail', 'description_prompt_role', 'description_prompt', 'response_type', 'strict', 'keys_required', 'keys_required_types', 'keys_optional', 'keys_optional_types']:
+                        for s_name in ['skip', 'use_scene_description', 'system_prompt_role', 'system_prompt', 'image_prompt_role', 'image_prompt_detail', 'description_prompt_role', 'description_prompt', 'response_type', 'strict', 'allow_empty', 'keys_required', 'keys_required_types', 'keys_optional', 'keys_optional_types']:
                             if s_name == 'skip' and result[key]['settings'][s_name] is True:
                                 continue
                             assert_log(expression=result[key]['settings'][s_name] == settings[key][s_name], message=f"Expected setting '{s_name}' in key 'structured_description' in result to be '{settings[key][s_name]}' but got '{result[key]['settings'][s_name]}'.")
@@ -180,12 +180,12 @@ def assert_result(success, message, result, settings):
                         assert_log(expression=result[key]['settings']['track'] == settings[key]['track'], message=f"Expected setting 'track' in key 'segmentation' in result to be '{settings[key]['track']}' but got '{result[key]['settings']['track']}'.")
                     assert_type_value(obj=result[key]['data'], type_or_value=list, name="key 'data' in key 'segmentation' in result")
                     assert_log(expression=len(result[key]['data']) == len(result['detection']['data']), message=f"Expected number of segmentations to be '{len(result['detection']['data'])}' (matching detections) but got '{len(result[key]['data'])}'.")
-                    if settings[key]['track']:
-                        assert_log(expression='duration_init' in result[key], message="Expected key 'duration_init' in key 'segmentation' in result because setting 'track' is 'True'.")
+                    if settings[key]['track'] and len(result['detection']['data']) > 0:
+                        assert_log(expression='duration_init' in result[key], message="Expected key 'duration_init' in key 'segmentation' in result when tracking detections.")
                         assert_type_value(obj=result[key]['duration_init'], type_or_value=float, name="key 'duration_init' in key 'segmentation' in result")
                         assert_log(expression=result[key]['duration_init'] > 0, message=f"Expected key 'duration_init' in key 'segmentation' in result to be greater than zero but got '{result[key]['duration_init']}'.")
                     else:
-                        assert_log(expression='duration_init' not in result[key], message="Expected key 'duration_init' not in key 'segmentation' in result because setting 'track' is 'False'.")
+                        assert_log(expression='duration_init' not in result[key], message="Expected key 'duration_init' not in key 'segmentation' in result when tracking is disabled or there are no detections.")
                     for i, item in enumerate(result[key]['data']):
                         assert_keys(obj=item, keys=['track_id', 'box_xyxy', 'mask'], mode="required", name=f"segmentation item '{i}'")
                         assert_type_value(obj=item['track_id'], type_or_value=int, name=f"key 'track_id' in segmentation item '{i}'")
@@ -777,15 +777,28 @@ def test_20_structured_description_strict():
     assert_log(expression="required key 'label'" in message, message=f"Unexpected strict parsing failure: {message}")
 
     data = {'image': {'width': 100, 'height': 100}, 'structured_description': {'raw': [], 'logs': []}}
-    success, message, data = client._base.parse_structured_description(settings=settings, data=data, stamp_local=None)
-    assert_log(expression=success, message=message)
-    assert_log(expression=data['structured_description']['data'] == [], message="Expected strict parsing to preserve the previous empty-list behavior.")
+    success, _, _ = client._base.parse_structured_description(settings=settings, data=data, stamp_local=None)
+    assert_log(expression=not success, message="Expected an empty list to fail by default.")
 
-    settings['structured_description']['strict'] = False
-    data = {'image': {'width': 100, 'height': 100}, 'structured_description': {'raw': [], 'logs': []}}
-    success, message, _ = client._base.parse_structured_description(settings=settings, data=data, stamp_local=None)
-    assert_log(expression=not success, message="Expected permissive parsing to fail when no valid objects remain.")
-    assert_log(expression=message == "Expected structured description to contain at least one object but got an empty list.", message=f"Unexpected empty structured description failure: {message}")
+    success, message = client.set_settings({'structured_description.allow_empty': True})
+    assert_log(expression=success, message=message)
+    settings = client.get_settings()
+    for strict in [True, False]:
+        settings['structured_description']['strict'] = strict
+        data = {'image': {'width': 100, 'height': 100}, 'structured_description': {'raw': [], 'logs': []}}
+        success, message, data = client._base.parse_structured_description(settings=settings, data=data, stamp_local=None)
+        assert_log(expression=success, message=message)
+        assert_log(expression=data['structured_description']['data'] == [], message=f"Expected an empty structured description with 'strict' set to '{strict}'.")
+
+        data = {'image': {'width': 100, 'height': 100}, 'structured_description': {'raw': [invalid_object], 'logs': []}}
+        success, message, data = client._base.parse_structured_description(settings=settings, data=data, stamp_local=None)
+        if strict:
+            assert_log(expression=not success, message="Expected strict parsing to reject invalid objects even when 'allow_empty' is enabled.")
+        else:
+            assert_log(expression=success, message=message)
+            assert_log(expression=data['structured_description']['data'] == [], message="Expected an empty result after discarding invalid objects.")
+            assert_log(expression=data['structured_description']['raw'] == [invalid_object], message="Expected discarded data to be retained in 'raw'.")
+            assert_log(expression=any("Discarded object" in log for log in data['structured_description']['logs']), message="Expected the discarded object to be logged.")
 
 def test_21_visualize_batch_compact_processes():
     if IMPORT_ERROR is not None:
