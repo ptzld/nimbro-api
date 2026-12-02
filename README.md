@@ -89,6 +89,8 @@ Use [Responses](https://github.com/ptzld/nimbro-api/blob/main/src/nimbro_api/api
 ```python
 client = nimbro_api.openai.Responses(endpoint="OpenAI", model="gpt-6-luna")
 success, message, response = client.prompt("Remember the number 372.")
+if not success:
+    raise RuntimeError(message)
 
 success, message, response = client.prompt("What number did I give you?", stream=True)
 if success:

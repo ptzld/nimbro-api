@@ -36,18 +36,17 @@ default_settings = {
     'validate_model': 3600,
     'service_tier': None,
     'instructions': None,
-    'parallel_tool_calls': True,
-    'reasoning_effort': "",
-    'reasoning_summary': None,
-    'send_reasoning': True,
-    'verbosity': None,
-    'max_tokens': 10000,
     'temperature': None,
     'top_p': None,
+    'max_tokens': 10000,
     'presence_penalty': None,
     'frequency_penalty': None,
     'top_k': None,
     'stop': None,
+    'reasoning_effort': "",
+    'reasoning_summary': None,
+    'send_reasoning': True,
+    'verbosity': None,
     'truncation': "disabled",
     'include': ["reasoning.encrypted_content"],
     'download_image': False,
@@ -55,6 +54,8 @@ default_settings = {
     'download_video': False,
     'download_file': True,
     'stream': False,
+    'parallel_tool_calls': True,
+    'max_tool_calls': None,
     'timeout_connect': 10.0,
     'timeout_read': 20.0,
     'timeout_chunk_first': 10.0,
@@ -64,42 +65,20 @@ default_settings = {
 
 class Responses(Client):
     """
-    Generate responses with conversation context, tools, and multimodal input.
-
-    Supports streaming, reasoning, and structured output.
-    Context is a list of Responses input and output dictionaries stored by this client instance.
-    `prompt()` updates it after success.
-
-    Notes:
-        - API references: https://developers.openai.com/api/reference/resources/responses/methods/create,
-          https://openrouter.ai/docs/api/reference/responses/overview,
-          https://docs.vllm.ai/en/latest/serving/online_serving/, and https://www.openresponses.org/reference.
-        - Endpoint flavors select provider-specific routing and service tiers.
-        - Requests disable server-side response storage. The client sends full local history on each prompt.
-          Select 'endpoint' as "OpenRouter" with a model ID such as "openai/gpt-6-luna".
-        - For vLLM, select 'endpoint' as "vLLM" with the served model ID and set 'VLLM_API_KEY'.
-          For an unauthenticated server, supply an endpoint with 'key_type' set to "plain" and 'key_value' set to "".
-        - Open Responses is a specification, not a hosted provider. Supply an endpoint definition for your server
-          with 'api_flavor' set to "openresponses", its 'api_url', 'name', 'key_type', and 'key_value'.
-        - Generation preserves output dictionaries, including encrypted reasoning, tool calls, and assistant 'phase'.
-        - Hosted tools run on the provider. Application tools must be executed by the caller.
-          Configure tools with `set_tools()`. Availability depends on the provider and model.
-        - Reasoning effort support depends on the model. Values are forwarded without translation.
-          The summary preference is omitted for vLLM. Other flavors receive it unchanged.
-        - Switching models or endpoints preserves context, including native reasoning items and their summaries.
-          Outgoing reasoning is adapted on a best-effort basis. See 'send_reasoning' in `get_settings()`
-          for compatibility adjustments and disabling reasoning replay for unsupported destinations.
+    This is an implementation of OpenAI's v1 Responses API (https://developers.openai.com/api/reference/resources/responses/methods/create),
+    with support for OpenAI, OpenRouter, vLLM, and compatible Open Responses servers. It supports local context
+    management and compaction, multimodal input, tools, reasoning, structured output, streaming, and logging.
     """
 
     def __init__(self, settings=None, **kwargs):
         """
-        Create a client implementing the Responses API.
+        Create a client implementing OpenAI's v1 Responses API (https://developers.openai.com/api/reference/resources/responses/methods/create).
 
         Args:
             settings (dict | None, optional):
                 Settings initializing the object. Settings not contained are initialized to their default values.
                 See the documentation of `get_settings()` for a comprehensive list of all available settings.
-                Nested settings can be specified using dot-separated keys (e.g., `{'a.b.c': ...}` is equivalent to `{'a': {'b': {'c': ...}}}`).
+                Nested settings can be specified using dot-separated keys (e.g., "a.b.c" is equivalent to {"a": {"b": {"c": ...}}}).
                 Use `None` to initialize with default settings. Defaults to `None`.
             **kwargs:
                 All settings (see `get_settings()`) can also be initialized via keyword arguments.
@@ -123,36 +102,44 @@ class Responses(Client):
             logger_info_prompt (bool | int):
                 Logger behavior regarding an INFO log with each call of `prompt()`:
                 - Use `False` to deactivate this log.
-                - Use `True` to log general info and all messages in context.
-                - Use 0 to log general info without any context messages.
-                - Use a positive `int` to restrict the number of context messages shown ending with the last.
-                - Use a negative `int` to restrict the number of context messages shown starting with the first.
+                - Use `True` to log general info and all items in context.
+                - Use `0` to log general info without any context items.
+                - Use a positive `int` to restrict the number of context items shown ending with the last.
+                - Use a negative `int` to restrict the number of context items shown starting with the first.
+                Context-only calls with 'response_type' set to "none" do not emit this prompt log.
             logger_info_prompt_threshold (int):
                 Number of characters above which content is shortened in prompt logs. Must be positive.
-                Text is shortened to this length, followed by an ellipsis. Media URLs/data use 'logger_info_prompt_cutoff' instead.
+                Text is shortened to this length, followed by an ellipsis.
+                Media URLs/data and encrypted content use 'logger_info_prompt_cutoff' instead.
             logger_info_prompt_cutoff (int):
-                Number of characters shown for media URLs/data exceeding 'logger_info_prompt_threshold', followed by an ellipsis. Must be non-negative.
+                Number of characters shown for media URLs/data and encrypted content exceeding 'logger_info_prompt_threshold',
+                followed by an ellipsis. Must be non-negative.
                 Use `0` to show only an ellipsis. Does not affect text content.
             logger_info_response (bool):
                 Emit an INFO log showing the contents of each received assistant response.
             logger_debug_chunks (bool):
-                Emit DEBUG logs showing the raw contents received from the API.
+                Emit DEBUG logs showing each decoded response chunk when streaming, or the decoded response otherwise.
             endpoints (dict):
                 Endpoint definitions mapping names (`str`) to endpoints/providers (`dict`) of the targeted API.
                 - The mapping must contain at least one endpoint and all names must contain a non-whitespace character.
                 - Each endpoint must be a dictionary (`dict`), with the required keys 'api_flavor',
                   'api_url', 'key_type', and 'key_value', and the optional key 'models_url'.
+                - The value of 'api_flavor' must be "openai", "openrouter", "vllm", or "openresponses".
                 - The value of 'key_type' must be either "environment" or "plain".
                 - All values must be non-empty strings (`str`), except 'key_value', which may be empty.
                 - Use 'key_type'="plain" and 'key_value'="" for an unauthenticated server.
             endpoint (str | dict):
                 Name of the defined endpoint to be used from the list of keys in setting 'endpoints'.
                 Pass an endpoint definition (`dict`) with the additional key 'name' (a string containing a non-whitespace character) to automatically add/update the setting 'endpoints' and select it.
+                Use "OpenRouter" with a provider model ID such as "openai/gpt-6-luna", or "vLLM" with the served model ID.
+                The bundled definitions use "OPENROUTER_API_KEY" and "VLLM_API_KEY", respectively.
+                For a server implementing the Open Responses specification (https://www.openresponses.org/reference),
+                supply its own endpoint definition with 'api_flavor' set to "openresponses".
             model (str):
                 Name of the model used (see `get_models()`).
             validate_model (float | int | bool):
                 Numeric cache ages must be non-negative. Use `0` to force a fresh check.
-                Checks are skipped when the selected endpoint has no 'models_url'.
+                Checks are skipped when the selected endpoint has no 'models_url' or 'response_type' is "none".
                 Validate the set 'model' is available with the Models API of the set 'endpoint' when using `prompt()`:
                 - Use `float` or `int` to set the time in seconds permitted for cached responses to be reused before requesting a new one.
                 - Use `True` to force validation, or `False` to deactivate it.
@@ -165,64 +152,72 @@ class Responses(Client):
                 Support depends on the provider, model, and account. vLLM ignores this setting.
                 Speed preferences opt into premium tiers where available and may cost more.
                 The distinction between "latency" and "throughput" applies only to OpenRouter.
+                For `compact()`, only the "openai" flavor forwards a service preference.
             instructions (str | None):
-                System or developer instructions sent on every generation and compaction request.
-                Use `None` to omit the field or "" to send empty instructions.
-                Sent separately from context. System/developer context messages may also be supplied and are sent alongside this field.
-                Avoid duplicating or conflicting instructions across the two mechanisms.
-            parallel_tool_calls (bool):
-                Allow multiple tool calls in one response. Use `False` to disable.
-                Always forwarded to the provider. Does not execute tools or enforce a client-side tool-call limit.
-            reasoning_effort (str):
-                Model reasoning effort in ["", "none", "minimal", "low", "medium", "high", "xhigh", "max"].
-                Use an empty string to not pass this parameter explicitly and let the API choose a default instead.
-            reasoning_summary (str | None):
-                Request a readable reasoning summary in ["auto", "concise", "detailed"]. Use `None` to omit the preference.
-                Returned summaries remain part of native reasoning items in both the result and replayed context.
-            send_reasoning (bool):
-                Send reasoning history with generation and compaction requests, applying compatibility adjustments.
-                Use `False` to omit reasoning items from requests without removing them from local history or results.
-                Does not disable the model's own reasoning or change 'reasoning_effort' or 'reasoning_summary'.
-            verbosity (str | None):
-                Output detail level in ["low", "medium", "high"]. Use `None` to omit the preference.
-            max_tokens (int):
-                Maximum number of tokens generated per assistant response. Must be positive.
+                System or developer instructions sent separately from the context on generation and compaction requests.
+                Use `None` to omit the parameter or "" to send empty instructions.
             temperature (float | int | None):
                 Model temperature parameter (from 0.0 to 2.0 inclusive). Use `None` to omit the parameter.
             top_p (float | int | None):
                 Model top_p parameter (from 0.0 to 1.0 inclusive). Use `None` to omit the parameter.
+            max_tokens (int):
+                Maximum number of tokens generated per assistant response. Must be positive.
+                Includes reasoning tokens and is sent as 'max_output_tokens'.
             presence_penalty (float | int | None):
-                Model presence_penalty parameter (from -2.0 to +2.0 inclusive). Use `None` to omit the parameter.
+                Model presence penalty (from -2.0 to +2.0 inclusive). Use `None` to omit the parameter.
+                Not sent for the "openai" flavor.
             frequency_penalty (float | int | None):
-                Model frequency_penalty parameter (from -2.0 to +2.0 inclusive). Use `None` to omit the parameter.
+                Model frequency penalty (from -2.0 to +2.0 inclusive). Use `None` to omit the parameter.
+                Not sent for the "openai" flavor.
             top_k (int | None):
-                Sampling candidate limit. Use a positive integer to limit, `0` to disable,
-                or `None` to omit.
+                Sampling candidate limit. Use a positive integer to limit, `0` to disable, or `None` to omit.
+                Forwarded only for the "openrouter" and "vllm" flavors.
             stop (str | list[str] | None):
-                OpenRouter/vLLM stop sequences, with at most four sequences.
-                Use `None` to omit or `[]` for no stop sequences. Strings must be nonempty.
+                One stop sequence or a list of up to four nonempty sequences.
+                Only the "openrouter" and "vllm" flavors accept values other than `None`.
+                Use `None` to omit the field or `[]` to send an empty list.
+            reasoning_effort (str):
+                Model reasoning effort in ["", "none", "minimal", "low", "medium", "high", "xhigh", "max"].
+                Use an empty string to not pass this parameter explicitly and let the API choose a default instead.
+            reasoning_summary (str | None):
+                Request a readable reasoning summary: "auto", "concise", or "detailed". Use `None` to omit the preference.
+                Not sent for the "vllm" flavor.
+            send_reasoning (bool):
+                Send reasoning items from context on generation and compaction requests.
+                Use `False` to omit them from requests without removing them from context.
+                For OpenAI, convert reasoning items that specify a 'format' to readable summaries, omitting them if no readable text is available.
+                For OpenRouter, mark encrypted reasoning received from OpenAI in the current context as OpenAI format.
+            verbosity (str | None):
+                Output detail level: "low", "medium", or "high". Use `None` to omit the preference.
+                Not sent for the "vllm" flavor.
             truncation (str):
                 Use "auto" to permit server-side context truncation or "disabled" to fail on oversized input.
             include (list[str] | None):
                 Extra output fields requested during generation. Accepted values:
-                    "reasoning.encrypted_content": Encrypted reasoning state for subsequent requests.
-                    "file_search_call.results": Retrieved document passages and search-result metadata.
-                    "code_interpreter_call.outputs": Provider-run code outputs, such as logs and images.
-                    "web_search_call.results": Web-search result details.
-                    "web_search_call.action.sources": Sources consulted during web search.
-                    "output.encrypted_content": Provider-specific encrypted output.
-                Use `None` to omit or `[]` to request no extra fields. Unsupported fields are omitted per flavor
-                without changing this setting. Returned output items, including their extra fields, remain in context.
+                - "reasoning.encrypted_content": Encrypted reasoning state for subsequent requests (all flavors).
+                - "file_search_call.results": Retrieved passages and metadata (OpenAI, OpenRouter, vLLM).
+                - "code_interpreter_call.outputs": Provider-run code outputs such as logs and images (OpenAI, OpenRouter, vLLM).
+                - "web_search_call.results": Web-search result details (OpenAI, OpenRouter).
+                - "web_search_call.action.sources": Sources consulted during web search (OpenAI, OpenRouter).
+                - "output.encrypted_content": Provider-specific encrypted output (OpenRouter).
+                Use `None` to omit the field or `[]` to request no extra fields. The client filters unsupported
+                fields from the request without changing the setting. Availability also depends on the model and server.
             download_image (bool):
-                Download all images in context messages provided as URLs when using `set_context()` or `prompt()`.
+                Download image URLs in items supplied to `set_context()`, `prompt()`, or `compact()`.
             download_audio (bool):
-                Download all audios in context messages provided as URLs when using `set_context()` or `prompt()`.
+                Download audio URLs in items supplied to `set_context()`, `prompt()`, or `compact()`.
             download_video (bool):
-                Download all videos in context messages provided as URLs when using `set_context()` or `prompt()`.
+                Download video URLs in items supplied to `set_context()`, `prompt()`, or `compact()`.
             download_file (bool):
-                Download all files in context messages provided as URLs when using `set_context()` or `prompt()`.
+                Download file URLs in items supplied to `set_context()`, `prompt()`, or `compact()`.
             stream (bool):
                 Stream responses.
+                Event obfuscation padding is disabled for the "openai" and "openresponses" flavors.
+            parallel_tool_calls (bool):
+                Allow parallel tool calls in one response.
+            max_tool_calls (int | None):
+                Maximum number of completed application tool calls permitted in a single assistant response.
+                Must be positive when provided as an integer (`int`). Use `None` to put no restriction.
             timeout_connect (float | int | None):
                 Time in seconds waited for connecting to the 'endpoint', or `None` to wait indefinitely.
                 Numeric values must be positive and finite.
@@ -238,6 +233,7 @@ class Responses(Client):
             timeout_response (float | int | None):
                 Time in seconds waited until the complete response is received, or `None` to wait indefinitely.
                 Numeric values must be positive and finite.
+                Starts with each generation or compaction request, after media preparation and any model validation.
 
         Raises:
             UnrecoverableError: If 'name' is provided and does not refer to an existing setting.
@@ -248,42 +244,7 @@ class Responses(Client):
         Notes:
             - See `nimbro_api.Client.get_settings()` for inherited settings.
             - See the global dictionary 'default_settings' on top of this file for client-specific defaults.
-            - 'max_tokens' includes reasoning tokens and is sent as 'max_output_tokens'.
-            - Endpoint 'api_flavor' is "openai", "openrouter", "vllm", or "openresponses".
-              Model IDs must contain a non-whitespace character. Supported models and options depend on the endpoint.
-            - Numeric model-validation cache ages must be finite.
-              Model catalogs do not guarantee support for the Responses API or individual options.
-            - 'verbosity' is forwarded for OpenAI, OpenRouter, and Open Responses, and omitted for vLLM.
-            - 'top_k' is forwarded for OpenRouter and vLLM, and omitted for other flavors.
-            - 'reasoning_summary' is omitted for vLLM.
-            - With 'send_reasoning' enabled, OpenRouter-marked reasoning sent to OpenAI retains readable
-              summaries and converts readable reasoning text into summary entries. Foreign identifiers,
-              signatures, ciphertext, and metadata are omitted. Items without readable text are omitted.
-              Encrypted reasoning generated by this client on OpenAI receives an OpenAI format marker when sent to
-              OpenRouter. Native local history and results remain unchanged. Origin tracking lasts while
-              the item remains in this client's history. Arbitrary imported ciphertext is not identified
-              automatically. Use 'send_reasoning=False' if a destination rejects imported reasoning.
-            - All flavors accept "reasoning.encrypted_content" in 'include'. OpenAI, OpenRouter, and vLLM
-              also accept file-search results and code-interpreter outputs.
-              Web-search results and sources are OpenAI-only. "output.encrypted_content" is OpenRouter-only.
-              Schema support does not guarantee availability for every model or server deployment.
-            - 'logger_debug_chunks' logs SSE event dictionaries when streaming and full response contents otherwise.
-            - Streaming generation requests disable event obfuscation padding for OpenAI and Open Responses.
-            - 'timeout_response' starts with each generation request after credential and model validation.
-              It also limits each compaction request. Response and chunk timeouts permit retries.
-            - Media download settings also apply to `compact()`. Disabled downloads forward URLs.
-              Image paths, bytes, and Base64 in 'input_image.image_url' are always embedded as data URLs.
-              Paths and bytes in 'input_audio.input_audio.data' are Base64 encoded. Supply 'format', such as "wav" or "mp3".
-              No audio transcoding is performed. Video paths and bytes in 'input_video.video_url' support MP4 and WebM.
-              File paths and bytes in 'input_file.file_data' are Base64 encoded. Supply 'filename' for file bytes.
-              Audio/video parts and forwarded URLs require support from the provider and model.
-            - 'presence_penalty' and 'frequency_penalty' are omitted from OpenAI requests.
             - A full settings snapshot consolidates the selected endpoint into 'endpoint', including its 'name', and omits 'endpoints'.
-            - Optional request fields set to `None` are omitted rather than sent as JSON null.
-            - Streaming chunks are complete SSE event dictionaries. Keepalive comments and partial event bytes
-              do not reset chunk timeouts. The first-chunk timer includes connection and response-header waits.
-              Read and overall response timeouts remain active while streaming. The earliest limit wins.
-            - Wrapper retries start a new response deadline per attempt. Media preparation is outside that deadline.
         """
         return self._base.get_settings(name)
 
@@ -295,7 +256,7 @@ class Responses(Client):
             settings (dict | None, optional):
                 New settings to apply. Settings not contained are kept.
                 See the documentation of `get_settings()` for a comprehensive list of all available settings.
-                Nested settings can be specified using dot-separated keys (e.g., `{'a.b.c': ...}` is equivalent to `{'a': {'b': {'c': ...}}}`).
+                Nested settings can be specified using dot-separated keys (e.g., "a.b.c" is equivalent to {"a": {"b": {"c": ...}}}).
                 Use `None` to reset all settings to their initial values. Defaults to `None`.
             **kwargs:
                 All settings (see `get_settings()`) can also be configured via keyword arguments.
@@ -325,13 +286,13 @@ class Responses(Client):
             tuple[bool, str, str | None]: A tuple containing:
                 - bool: `True` if the operation succeeded, `False` otherwise.
                 - str: A descriptive message about the operation result.
-                - str | None: The selected endpoint's API key, or `None` if not successful.
+                - str | None: The API key for the 'endpoint' currently set, or `None` if not successful.
         """
         return self._base.wrap(1, self._base.get_api_key, **kwargs)
 
     def get_models(self, age=0, **kwargs):
         """
-        Request available model IDs from the selected endpoint's Models API.
+        Request all available models from the Models API of the set 'endpoint'.
 
         Args:
             age (float | int | None, optional):
@@ -350,65 +311,53 @@ class Responses(Client):
             tuple[bool, str, list[str] | None]: A tuple containing:
                 - bool: `True` if the operation succeeded, `False` otherwise.
                 - str: A descriptive message about the operation result.
-                - list[str] | None: Model IDs, or `None` on failure, including an endpoint without 'models_url'.
+                - list[str] | None: A list of all model names served by the current 'endpoint', or `None` if not successful.
 
         Notes:
-            - Results use the process-wide "models" cache keyed by 'models_url'.
+            - Responses by the Models API are cached for the duration of this process:
+              `nimbro_api.query_cache(category="models", identifier=settings['endpoint']['models_url'])`
         """
         return self._base.wrap(1, self._base.get_models, age, **kwargs)
 
     def prompt(self, text=None, reset_context=False, response_type="auto", **kwargs):
         """
-        Request an assistant response using this client's context.
+        Request an assistant response.
 
         Args:
             text (str | dict | list[str | dict] | None, optional):
-                User text, a Responses input dictionary, or multiple such items. Strings become
-                outputs for pending function/custom calls in order, otherwise user messages.
-                Computer/shell/patch results and approval decisions require output dictionaries.
-                Multimodal messages use content parts with 'type' set to "input_text", "input_image", or "input_file".
-                Media accepts provider URLs and file IDs, and local paths/bytes as described by the download settings.
-                Image objects are not accepted.
-                Use `None` to add nothing. Defaults to `None`.
+                Content added to the context window:
+                - Use `str` to automatically format a context item as either user text or a tool response,
+                  depending on whether a function or custom tool response is awaited (see `get_awaited_tools()`).
+                  Other application tool results and approval decisions require dictionaries.
+                - Use `dict` to pass a native Responses input or output item directly (see `set_context()`).
+                - Use `list` to pass multiple items as `str` (auto-formatted) or `dict`.
+                - Use `None` to not add anything to the context. Defaults to `None`.
             reset_context (bool, optional):
-                Start with empty local history. Defaults to `False`.
+                Reset the context window before adding 'text' to it. Defaults to `False`.
             response_type (str | dict, optional):
-                Select the response format or which configured tools the model may use. Defaults to "auto".
+                Determine if and which type of assistant response is being triggered:
+                - "none": Apply 'text' and 'reset_context' without triggering an assistant response.
+                  Supply at least one item or set 'reset_context' to `True`.
+                - "auto": Allow ordinary text and calls to any configured tool.
+                - "text": Request plain text without tool calls.
+                - "json": Request JSON without tool calls and decode it to a Python object in the 'text' response.
+                  If decoding a completed response fails, try to extract a single JSON object or array from the text.
+                - "always": Request at least one call to a configured tool.
+                - Tool identifier: Request a call to the selected configured tool.
+                Defaults to "auto".
 
-                String values:
-                    "auto": Allow ordinary text and calls to any configured tool.
-                    "none": Update context without requesting a model response.
-                    "text": Request plain text without tool calls.
-                    "json": Request JSON without tool calls. Return the parsed value in `result['text']`.
-                    "always": Require at least one call to a configured tool.
-                    Tool identifier: Require the selected configured tool.
-
-                Function and custom tools use their configured 'name'. Other tools use their configured 'type',
+                Only top-level function and custom tools can be selected by 'name'. Other tools use their configured 'type',
                 such as "web_search" or "code_interpreter". MCP tools use "mcp/<server_label>" to select a
                 configured MCP server, or "mcp/<server_label>/<tool_name>" to select a tool on that server.
                 Identifiers must resolve unambiguously. Reserved string values cannot be used as tool identifiers.
 
-                Tool-subset dictionary:
-                    `{'tools': ["drive", "look"], 'mode': "auto"}`
-                    'tools' is a nonempty list of identifiers using the same rules as string selection.
-                    The tools must already be configured through `set_tools()`.
-                    'mode' is "auto" or "required". "auto" allows ordinary text or calls within the subset.
-                    "required" requires at least one call within the subset. Defaults to "auto".
-                    Tools outside the subset cannot be selected. Configured tool definitions remain unchanged.
-
-                JSON-schema dictionary:
-                    `{'schema': {...}, 'name': "answer", 'strict': True}`
-                    'schema' is a JSON Schema dictionary describing the requested output.
-                    'name' identifies the schema and defaults to "response".
-                    'strict' requests strict schema adherence and defaults to `True`.
-                    Optional 'description' is a string describing the requested output.
-                    Request schema-constrained JSON without tool calls and return the parsed value in
-                    `result['text']`. The client does not independently validate the value against the schema.
-
-                Dictionaries must specify either 'tools' or 'schema', not both. Other keys are rejected.
-                Provider request fields are derived from this configuration, not forwarded unchanged.
-                Supply all pending synchronous tool results before generating again.
-                Calls with 'async' set to `True` remain pending but do not block generation.
+                Use a `dict` with exactly one of 'tools' and 'schema' and only the corresponding optional keys:
+                - tools (list[str]): Nonempty list of tool identifiers to allow.
+                  Optional 'mode' defaults to "auto", which also allows text. Use "required" to request at least one call.
+                - schema (dict): JSON Schema for the 'text' response. Disables tool calls.
+                  Optional keys are 'name' (`str`, defaults to "response"), 'strict' (`bool`, defaults to `True`),
+                  and 'description' (`str`). 'name' must contain a non-whitespace character. For OpenAI, use 1 to 64
+                  ASCII letters, digits, underscores, or hyphens. The client decodes the JSON without validating it against the schema.
             **kwargs:
                 All settings (see `get_settings()`) can also be configured via keyword arguments from here.
                 Additionally, special keyword arguments can be passed to `wrap()`:
@@ -419,62 +368,76 @@ class Responses(Client):
 
         Returns:
             tuple[bool, str, dict | None]: A tuple containing:
-                - bool: `True` if successful, `False` otherwise.
-                - str: A descriptive result message.
-                - dict | None: 'text' (concatenated output text, or the parsed JSON value for JSON/schema output),
-                    'refusal' (always "" on success), 'reasoning' (reasoning dictionaries),
-                    'tools' (complete, unanswered tool calls from this response), 'usage' (token counts), and 'response' (complete provider response).
-                    Unfinished tool calls remain in 'response' and context but are not offered for execution.
-                    For incomplete JSON output that cannot be parsed, 'text' is `None`. Original output remains in 'response'.
-                    Returns `None` on failure or when 'response_type' is "none".
-                    The 'usage' dictionary contains non-negative integer counts or `None` when unavailable:
-                        - 'tokens_input': Total input tokens, including cached input.
-                        - 'tokens_input_cached': Cached subset of input tokens.
-                        - 'tokens_input_uncached': Input minus cached tokens, assuming zero cached tokens when unavailable.
-                        - 'tokens_output': Total output tokens, including reasoning.
-                        - 'tokens_output_reasoning': Reasoning subset of output tokens.
-                        - 'tokens_total': Provider-reported total tokens.
-                    Reported zeros are preserved. Missing, invalid, or inconsistent subset counts emit warnings
-                    and remain `None`. Subsets must not be added to totals again. Original usage remains in 'response'.
+                - bool: `True` if the operation succeeded, `False` otherwise.
+                - str: A descriptive message about the operation result.
+                - dict | None: A dictionary containing the assistant response, or `None` if not successful
+                    or if 'response_type' is "none". The dictionary contains:
+                    - text (object): Concatenated output text (`str`) or the decoded JSON value in JSON/schema mode.
+                      In JSON/schema mode, use final-answer messages if present and otherwise exclude commentary.
+                      If incomplete JSON output cannot be decoded, this is `None` and the original output remains in 'response'.
+                    - refusal (str): Always "" in a successful result. Refusals are reported as failures.
+                    - reasoning (list[dict]): Native reasoning items.
+                    - tools (list[dict]): Complete, unanswered application tool calls from this response.
+                      Function calls have decoded 'arguments' (`dict`); the native response and context retain
+                      the original JSON strings. Other call fields, including custom tool 'input', are unchanged.
+                    - usage (dict): Normalized provider token counts and timing for the successful API request.
+                      - 'tokens_input': Total input tokens, including media and cached input.
+                      - 'tokens_input_cached': Cached subset of input tokens.
+                      - 'tokens_input_uncached': Input minus cached tokens, assuming zero cached tokens when cache usage is unavailable.
+                      - 'tokens_output': Total output tokens, including reasoning and media.
+                      - 'tokens_output_reasoning': Reasoning subset of output tokens.
+                      - 'tokens_total': Reported total tokens.
+                      Each token field is a non-negative integer (`int`) or `None` when unavailable; reported zeros are preserved.
+                      Missing or null optional cached/reasoning details remain `None` without warnings.
+                      Missing primary counts or invalid reported counts emit warnings and remain `None`; processing continues.
+                      Subsets must not be added to the totals again. Counts describe the provider request.
+                      Timing covers the request from its start through receipt, decoding, and any chunk logging:
+                      - 'stamp_start' and 'stamp_stop': UTC ISO 8601 strings.
+                      - 'duration': Elapsed seconds as a `float`.
+                    - logs (list[str]): Local processing notes and warnings, ending with the generation summary.
+                    - response (dict): The complete native provider response, including original usage.
 
         Notes:
-            - Saves input and all output dictionaries in context only when the call succeeds.
-              Failures leave context unchanged. Incomplete responses are successful and retained.
-            - Explicit refusal output returns a failure with the refusal reason in the message.
-              Refusals follow the configured retry policy, subject to interruption retry restrictions.
-            - Function arguments remain JSON strings. Function execution and subsequent requests are caller-controlled.
-            - Retries can repeat generation charges or hosted-tool actions after an ambiguous failure.
-              No retry occurs after interruption.
-            - Basic tool selection uses the same wire values across supported flavors. "always" sends "required".
-              Tool availability, explicit selection, subsets, and JSON Schema support depend on the endpoint and model.
-            - Changing endpoints does not clear history. Reset explicitly if the new provider cannot
-              consume previous reasoning, tool, or extension items.
-            - Function tools use top-level 'name' and 'parameters'. Results identify calls by 'call_id'.
-              Programmatic function outputs may instead use 'name', 'namespace', and 'caller'.
-              These resolve a pending call only when exactly one call matches.
-              All original provider data is in 'response'.
+            - Generation sends local context with server-side response storage disabled. On success, new input and output
+              items are added to context, including incomplete output. Failures leave context unchanged.
+            - Switching models or endpoints does not clear history. Reset explicitly if needed.
+            - Generation requires nonempty outgoing context after reasoning adaptation, or nonempty 'instructions'.
+              In "auto" mode a reasoning-only response can succeed with empty 'text'. An explicit text or tool
+              request requires the corresponding output on completion, but an incomplete response may lack it.
+            - The provider runs hosted tools. The caller runs application tools and supplies their results
+              (see `set_context()` for output items). Supply all synchronous results before generating again.
+              Calls with 'async' set to `True` remain pending but do not block generation (see `get_awaited_tools()`).
+            - Tool selection and JSON Schema support depend on the endpoint and model.
+              Function arguments must decode to a JSON object. Validation against the tool schema requires
+              `jsonschema` with offline reference support and does not fetch external references.
+            - Refusals follow the retry policy.
         """
         return self._base.wrap(1, self._base.prompt, text, reset_context, response_type, **kwargs)
 
-    def interrupt(self):
+    def interrupt(self, wait_timeout=0):
         """
-        Request interruption of generation or compaction without acquiring the API lock.
+        Request interruption of an ongoing response or compaction.
+
+        Args:
+            wait_timeout (float | int, optional):
+                Maximum time in seconds to wait for the active operation to finish. Must be non-negative and
+                no greater than `threading.TIMEOUT_MAX`. Use `0` to return immediately. Defaults to `0`.
 
         Returns:
             tuple[bool, str]: A tuple containing:
-                - bool: `True` if interruption was requested or no operation was active, `False` otherwise.
+                - bool: `True` if the interruption request was accepted or no operation needed interruption,
+                    and any requested wait finished. `False` if the wait timed out or the argument was invalid.
                 - str: A descriptive message about the operation result.
 
         Notes:
-            - Does not wait for the active operation to finish.
-              The interrupted operation returns a failure tuple and leaves local history unchanged.
-            - Model discovery finishes or times out before interruption takes effect.
+            - A cancelled operation fails without updating context or retrying. The wait can include finalization and settings restoration.
+            - A timed-out wait does not withdraw the cancellation request. In-progress model discovery or media downloads are not cancelled.
         """
-        return self._base.interrupt()
+        return self._base.interrupt(wait_timeout)
 
     def get_context(self, **kwargs):
         """
-        Obtain the input and output dictionaries stored in this client's context.
+        Obtain the context window.
 
         Args:
             **kwargs:
@@ -487,29 +450,36 @@ class Responses(Client):
 
         Returns:
             tuple[bool, str, list[dict] | None]: A tuple containing:
-                - bool: `True` if successful, `False` otherwise.
-                - str: A descriptive result message.
-                - list[dict] | None: Defensive copy of all context items, or `None` on failure.
+                - bool: `True` if the operation succeeded, `False` otherwise.
+                - str: A descriptive message about the operation result.
+                - list[dict] | None: A list of all native input and output items in the context window, or `None` if not successful.
+
+        Notes:
+            - The `context` response (or a subset of it) can be fed directly to `set_context(messages=context)`.
         """
         return self._base.wrap(1, self._base.get_context, **kwargs)
 
     def set_context(self, mode="reset", messages=None, index=0, reverse_indexing=True, **kwargs):
         """
-        Edit this client's context, preserving it if validation fails.
+        Configure the context window.
 
         Args:
             mode (str, optional):
-                Use "reset", "insert", "replace", or "remove". Defaults to "reset".
-                "replace" replaces as many items as supplied. "remove" removes one item.
-            messages (dict | list[dict] | None, optional):
-                Responses input or output dictionaries, including reasoning, tool results, or compacted output.
-                Media is converted as in `prompt()`. Use `None` to clear on reset or remove an item.
-                Defaults to `None`. Insert/replace require at least one item.
+                Determines how the context is edited:
+                - "reset": Clear the entire context and replace it with 'messages', if provided.
+                - "insert": Insert 'messages' at the specified boundary. Use `index=0` with `reverse_indexing=True` to append.
+                - "replace": Replace items starting at 'index'; append supplied items that extend beyond the old context.
+                - "remove": Remove the item at 'index' without supplying any new items.
+                Defaults to "reset".
+            messages (list[dict] | dict | None, optional):
+                New native Responses input or output items added to context according to 'mode'.
+                A `dict` supplies one item. Use `None` or `[]` for no items; insert and replace require at least one.
+                Defaults to `None`.
             index (int, optional):
-                Non-negative item index, or insertion boundary. Defaults to `0`.
-                Must remain non-negative for "reset", although no position is selected in that mode.
+                Must be an integer. Ignored for "reset"; otherwise, a non-negative item position for
+                "replace" or "remove", or a non-negative boundary position for "insert". Defaults to `0`.
             reverse_indexing (bool, optional):
-                Count from the end. Index zero appends on insert and selects the last item otherwise.
+                Count from the end. Index `0` appends on insert and selects the last item on replace or remove.
                 Use `False` to count from the start. Defaults to `True`.
             **kwargs:
                 All settings (see `get_settings()`) can also be configured via keyword arguments from here.
@@ -521,14 +491,49 @@ class Responses(Client):
 
         Returns:
             tuple[bool, str]: A tuple containing:
-                - bool: `True` if successful, `False` otherwise.
-                - str: A descriptive result message.
+                - bool: `True` if the operation succeeded, `False` otherwise.
+                - str: A descriptive message about the operation result.
+
+        Notes:
+            - Failed edits leave context unchanged.
+            - System message: `{'role': "system", 'content': "You are a helpful assistant."}`.
+              Use "developer" for a developer message.
+            - User text: `{'role': "user", 'content': [{'type': "input_text", 'text': "Tell me a fun fact!"}]}`.
+            - Image part: `{'type': "input_image", 'image_url': "photo.jpg"}`. Use 'image_url' for a URL, path,
+              raw bytes, or Base64 (including a data URL), or use 'file_id' for an uploaded image.
+              Synthesized data URLs are labeled "image/jpeg" without conversion. For other image types,
+              supply a data URL with the correct media type. Image objects are not accepted.
+            - Audio part: `{'type': "input_audio", 'input_audio': {'data': "speech.wav", 'format': "wav"}}`.
+              Supply 'format' and use 'data' for a URL, path, raw bytes, or Base64. No audio transcoding is performed.
+            - Video part: `{'type': "input_video", 'video_url': "clip.mp4"}`. Use 'video_url' for a URL, data URL,
+              path, raw bytes, or bare Base64. Synthesized data URLs are labeled "video/mp4" without
+              conversion. For other video types, supply a data URL with the correct media type.
+            - File part: `{'type': "input_file", 'file_data': "document.pdf"}`. Use 'file_data' for a path,
+              Base64 data URL, bare Base64, or bytes. Supply 'filename' for bytes or bare Base64;
+              paths provide it by default.
+              Use 'file_url' for a remote file or 'file_id' for an uploaded file.
+            - Media availability and support for forwarded URLs depend on the provider and model.
+              See the download settings in `get_settings()`.
+            - Assistant text response: `{'type': "message", 'role': "assistant", 'content': [{'type': "output_text", 'text': "How can I help you?"}]}`.
+            - Assistant tool call: `{'type': "function_call", 'call_id': "call_1", 'name': "get_weather", 'arguments': "{}"}`.
+              Function arguments remain JSON strings.
+            - Tool response: `{'type': "function_call_output", 'call_id': "call_1", 'output': "It is rainbows and unicorns!"}`.
+              After executing the call, pass a matching result to `prompt()`.
+              Programmatic function outputs without 'call_id' resolve a pending call only when 'name', 'namespace',
+              and 'caller' match exactly one call.
+            - Client-executed tool search output: `{'type': "tool_search_output", 'execution': "client",
+              'call_id': "call_2", 'status': "completed", 'tools': []}`. Use the search call's 'call_id' and
+              supply the matching native tool definitions in 'tools', or `[]` if none match.
+            - Reasoning item: `{'type': "reasoning", 'summary': [{'type': "summary_text", 'text': "Compared both options."}]}`.
+              Reuse native reasoning items as returned by `prompt()`.
+            - See `compact()` for adopting compacted history.
+            - Official item specifications: https://developers.openai.com/api/reference/resources/responses/methods/create
         """
         return self._base.wrap(0, self._base.set_context, mode, messages, index, reverse_indexing, **kwargs)
 
     def get_tools(self, **kwargs):
         """
-        Obtain the configured tool definitions.
+        Obtain all tool definitions.
 
         Args:
             **kwargs:
@@ -541,23 +546,31 @@ class Responses(Client):
 
         Returns:
             tuple[bool, str, list[dict] | None]: A tuple containing:
-                - bool: `True` if successful, `False` otherwise.
-                - str: A descriptive result message.
-                - list[dict] | None: Defensive copy of tool definitions, or `None` on failure.
+                - bool: `True` if the operation succeeded, `False` otherwise.
+                - str: A descriptive message about the operation result.
+                - list[dict] | None: A list of all tool definitions as passed to `set_tools()`, or `None` if not successful.
+
+        Notes:
+            - The `tools` response (or a subset of it) can be fed directly to `set_tools(tools=tools)`.
         """
         return self._base.wrap(1, self._base.get_tools, **kwargs)
 
     def set_tools(self, tools=None, **kwargs):
         """
-        Replace the tool definitions used by both generation methods.
+        Configure all tool definitions.
 
         Args:
             tools (list[dict] | dict | None, optional):
-                Responses tool dictionaries with 'type'. Function tools use top-level 'name',
-                'parameters', 'description', and 'strict'.
-                Extension fields are preserved. The server validates tool-specific schemas.
-                Passing a `dict` is interpreted as a list containing one tool definition.
-                Use `None` or `[]` to clear definitions. Defaults to `None`.
+                A list of native Responses tool definitions, where each one is a `dict` containing a nonblank 'type' (`str`).
+                A "namespace" definition requires a nonblank 'name' (`str`), a 'description' (`str`), and a 'tools' (`list`)
+                containing only "function" or "custom" definitions.
+                Function and custom tools require a nonblank 'name' (`str`) unique within their namespace or at the top level.
+                They accept 'description' (`str` or `None`); functions also accept 'parameters' (`dict` or `None`) and 'strict' (`bool` or `None`).
+                If `jsonschema` is installed, supplied function parameter schemas are also checked locally.
+                An "mcp" definition requires a nonblank 'server_label' (`str`).
+                Function, custom, and MCP definitions accept an optional 'defer_loading' (`bool`).
+                Passing a `dict` is interpreted as passing a `list` with a single item.
+                Passing `None` is interpreted as passing an empty `list`. Defaults to `None`.
             **kwargs:
                 All settings (see `get_settings()`) can also be configured via keyword arguments from here.
                 Additionally, special keyword arguments can be passed to `wrap()`:
@@ -568,46 +581,29 @@ class Responses(Client):
 
         Returns:
             tuple[bool, str]: A tuple containing:
-                - bool: `True` if successful, `False` otherwise.
-                - str: A descriptive result message.
+                - bool: `True` if the operation succeeded, `False` otherwise.
+                - str: A descriptive message about the operation result.
 
         Notes:
-            - Tool availability depends on the provider and model. OpenAI supports web/file search,
-              code interpreter, image generation, computer use, and MCP. OpenRouter supports "openrouter:web_search".
-            - Define application tools, then return their results:
-
-                import nimbro_api
-
-                client = nimbro_api.openai.Responses()
-                success, message = client.set_tools([{
-                    'type': "function",
-                    'name': "get_number",
-                    'description': "Return the secret number.",
-                    'parameters': {
-                        'type': "object",
-                        'properties': {},
-                        'additionalProperties': False
-                    },
-                    'strict': True
-                }])
-                success, message, response = client.prompt("Call get_number.", reset_context=True, response_type="always")
-                if success and response['tools']:
-                    outputs = [{
-                        'type': "function_call_output",
-                        'call_id': call['call_id'],
-                        'output': "372"
-                    } for call in response['tools'] if call['name'] == "get_number"]
-                    success, message, response = client.prompt(outputs, response_type="auto")
-
-            - Use "auto" for tool-result continuation and instruct the model to report the supplied
-              results. Using 'response_type' set to "text" disables tools. Some models then decline
-              the original tool request instead of reporting results already supplied in history.
+            - Official tool specifications: https://developers.openai.com/api/docs/guides/tools
+            - Example:
+            {
+                'type': "function",
+                'name': "get_weather",
+                'description': "Get the current weather at the user's location.",
+                'parameters': {
+                    'type': "object",
+                    'properties': {},
+                    'additionalProperties': False
+                },
+                'strict': True
+            }
         """
         return self._base.wrap(0, self._base.set_tools, tools, **kwargs)
 
     def get_awaited_tools(self, **kwargs):
         """
-        Obtain the IDs of unanswered application tool calls in local history.
+        Obtain the IDs of all unanswered application tool calls in the context window.
 
         Args:
             **kwargs:
@@ -620,11 +616,11 @@ class Responses(Client):
 
         Returns:
             tuple[bool, str, list[str] | None]: A tuple containing:
-                - bool: `True` if successful, `False` otherwise.
-                - str: A descriptive result message.
-                - list[str] | None: The 'call_id' values of unanswered function/custom/computer/shell/patch calls in order.
-                    Returns `[]` if none are pending or `None` on failure. Matching output types resolve calls.
-                    Async calls are included. Incomplete calls and hosted search/code-interpreter calls are excluded.
+                - bool: `True` if the operation succeeded, `False` otherwise.
+                - str: A descriptive message about the operation result.
+                - list[str] | None: A list of completed application tool calls' 'call_id' values in context order,
+                    or `None` if not successful. Only calls without a matching terminal result are included.
+                    Includes asynchronous calls, client-executed tool search, and local shell calls. Returns `[]` if none are pending.
         """
         return self._base.wrap(1, self._base.get_awaited_tools, **kwargs)
 
@@ -634,7 +630,7 @@ class Responses(Client):
 
         Args:
             input_items (str | list[dict]):
-                History to compact, with media conversion as in `prompt()`.
+                Text or native items to compact. See `set_context()` for the item format and media conversion.
             **kwargs:
                 All settings (see `get_settings()`) can also be configured via keyword arguments from here.
                 Additionally, special keyword arguments can be passed to `wrap()`:
@@ -645,13 +641,13 @@ class Responses(Client):
 
         Returns:
             tuple[bool, str, dict | None]: A tuple containing:
-                - bool: `True` if successful, `False` otherwise.
-                - str: A descriptive result message.
-                - dict | None: Compaction response dictionary including compacted 'output', or `None` on failure.
+                - bool: `True` if the operation succeeded, `False` otherwise.
+                - str: A descriptive message about the operation result.
+                - dict | None: Compaction response dictionary including compacted 'output', or `None` if not successful.
 
         Notes:
             - Supported by OpenAI and compatible Open Responses servers.
-            - Sends 'model', optional 'instructions', and the OpenAI service preference.
-              Adopt the returned 'output' explicitly with `set_context(messages=result['output'])` when desired.
+            - Adopt the returned 'output' explicitly with `set_context(messages=result['output'])` when desired.
+            - Official compaction reference: https://developers.openai.com/api/reference/resources/responses/methods/compact
         """
         return self._base.wrap(1, self._base.compact, input_items, **kwargs)
