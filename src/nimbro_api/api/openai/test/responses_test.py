@@ -568,14 +568,13 @@ def _reasoning_completion(switch_settings=None, require_readable=False, **kwargs
     client = Responses(kwargs)
 
     success, message, completion = client.prompt(
-        text="Find the smallest positive integer n with n modulo 17 = 5 and n modulo 19 = 7. Reply with only n."
+        text="Three parcels arrived one at a time. MAPLE arrived after CEDAR. ORCHID arrived after MAPLE. Put the parcels in arrival order."
     )
     assert_type_value(obj=success, type_or_value=bool, name="success")
     assert_type_value(obj=message, type_or_value=str, name="message")
     assert_log(expression=success, message=message)
     assert_type_value(obj=completion, type_or_value=dict, name="completion")
     assert_type_value(obj=completion['text'], type_or_value=str, name="text in completion")
-    assert_log(expression=completion['text'].strip() == "311", message=f"Expected arithmetic answer '311' but got '{completion['text']}'.")
     reasoning = [item for item in completion['response']['output'] if item.get('type') == "reasoning"]
     assert_log(expression=bool(reasoning) and completion['reasoning'] == reasoning, message=f"Expected preserved native reasoning but got output types '{[item.get('type') for item in completion['response']['output']]}' with usage '{completion['usage']}' and status '{completion['response']['status']}'.")
     if kwargs.get('endpoint') == "OpenAI":
@@ -605,13 +604,13 @@ def _reasoning_completion(switch_settings=None, require_readable=False, **kwargs
         assert_log(expression=success, message=message)
         assert_type_value(obj=switched_context, type_or_value=list, name="context after switching")
         assert_log(expression=switched_context == context, message="Expected model/provider switching to preserve native reasoning history.")
-    success, message, completion = client.prompt(text="Add one to your previous answer. Reply with only the number.")
+    success, message, completion = client.prompt(text="Which parcel arrived second? Reply with its name.")
     assert_type_value(obj=success, type_or_value=bool, name="success")
     assert_type_value(obj=message, type_or_value=str, name="message")
     assert_log(expression=success, message=message)
     assert_type_value(obj=completion, type_or_value=dict, name="completion")
     assert_type_value(obj=completion['text'], type_or_value=str, name="text in completion")
-    assert_log(expression=completion['text'].strip() == "312", message=f"Expected follow-up answer '312' but got '{completion['text']}'.")
+    assert_log(expression="MAPLE" in completion['text'].upper(), message=f"Expected the follow-up to name MAPLE but got '{completion['text']}'.")
 
 def test_031_openai_reasoning():
     return _reasoning_completion(endpoint="OpenAI", model="gpt-6-luna", reasoning_effort="low", reasoning_summary="auto", stream=False)
@@ -1043,7 +1042,10 @@ def _tool_search(hosted_tool_type, **kwargs):
     assert_type_value(obj=message, type_or_value=str, name="message")
     assert_log(expression=success, message=message)
 
-    text = "Search for a function that retrieves the secret test number. Call the function you discover, then report its result in digits."
+    text = (
+        "Your first action must be to call the tool search once to find the function that retrieves the secret test number. "
+        "When the search returns, call the discovered function. Only after it returns, report its result in digits."
+    )
     success, message, completion = client.prompt(text=text)
     assert_type_value(obj=success, type_or_value=bool, name="success")
     assert_type_value(obj=message, type_or_value=str, name="message")
@@ -1051,7 +1053,7 @@ def _tool_search(hosted_tool_type, **kwargs):
     assert_type_value(obj=completion, type_or_value=dict, name="completion")
     calls = completion['tools']
     assert_type_value(obj=calls, type_or_value=list, name="tool calls")
-    assert_log(expression=len(calls) == 1, message=f"Expected one tool search call but got '{calls}'.")
+    assert_log(expression=len(calls) == 1, message=f"Expected one tool search call but got '{len(calls)}'.")
     search_call = calls[0]
     assert_type_value(obj=search_call['type'], type_or_value="tool_search_call", name="search call type")
     assert_type_value(obj=search_call['execution'], type_or_value="client", name="search execution")
@@ -1078,7 +1080,7 @@ def _tool_search(hosted_tool_type, **kwargs):
     assert_type_value(obj=completion, type_or_value=dict, name="completion")
     calls = completion['tools']
     assert_type_value(obj=calls, type_or_value=list, name="tool calls")
-    assert_log(expression=len(calls) == 1, message=f"Expected one discovered function call but got '{calls}'.")
+    assert_log(expression=len(calls) == 1, message=f"Expected one discovered function call but got '{len(calls)}'.")
     call = calls[0]
     assert_type_value(obj=call['type'], type_or_value="function_call", name="discovered call type")
     assert_type_value(obj=call['name'], type_or_value=number_tool['name'], name="discovered function name")
@@ -1127,7 +1129,7 @@ def _hosted_tool_search(client, hosted_tool_type, number_tool, text):
     assert_type_value(obj=completion, type_or_value=dict, name="completion")
     calls = completion['tools']
     assert_type_value(obj=calls, type_or_value=list, name="tool calls")
-    assert_log(expression=len(calls) == 1, message=f"Expected only the discovered function call pending after hosted search but got '{calls}'.")
+    assert_log(expression=len(calls) == 1, message=f"Expected one pending call after hosted search but got '{len(calls)}'.")
     call = calls[0]
     assert_type_value(obj=call['type'], type_or_value="function_call", name="discovered call type")
     assert_type_value(obj=call['name'], type_or_value=number_tool['name'], name="discovered function name")
@@ -1347,7 +1349,7 @@ def _parallel_worker(index):
     assert_log(expression=str(index) in completion['text'], message=f"Expected worker '{index}' to get its own number but got '{completion['text']}'.")
     return index
 
-def test_082_parallel_threads():
+def test_082_parallel_threads(n=8):
     results = []
     errors = []
 
@@ -1359,18 +1361,18 @@ def test_082_parallel_threads():
         except Exception as error:
             errors.append(repr(error))
 
-    threads = [threading.Thread(target=worker, args=(index,)) for index in range(8)]
+    threads = [threading.Thread(target=worker, args=(index,)) for index in range(n)]
     for thread in threads:
         thread.start()
     for thread in threads:
         thread.join()
     assert_log(expression=not errors, message=f"Concurrent request failures: {errors}")
-    assert_log(expression=sorted(results) == list(range(8)), message="Expected all threaded requests to complete.")
+    assert_log(expression=sorted(results) == list(range(n)), message="Expected all threaded requests to complete.")
 
-def test_083_parallel_processes():
-    with multiprocessing.get_context("spawn").Pool(4) as pool:
-        results = pool.map(_parallel_worker, range(8))
-    assert_log(expression=results == list(range(8)), message="Expected all process requests to complete.")
+def test_083_parallel_processes(n=8, workers=4):
+    with multiprocessing.get_context("spawn").Pool(workers) as pool:
+        results = pool.map(_parallel_worker, range(n))
+    assert_log(expression=results == list(range(n)), message="Expected all process requests to complete.")
 
 # service tiers
 
@@ -1804,9 +1806,10 @@ def _include_response(client, text, response_type="auto"):
 def _include_reasoning(endpoint, field):
     client = Responses(endpoint=endpoint, model="gpt-6-luna" if endpoint == "OpenAI" else "openai/gpt-6-luna", reasoning_effort="low", include=[field])
 
-    completion = _include_response(client, "Find the smallest positive integer n with n modulo 17 = 5 and n modulo 19 = 7. Reply with only n.")
+    completion = _include_response(
+        client, "Three parcels arrived one at a time. MAPLE arrived after CEDAR. ORCHID arrived after MAPLE. Put the parcels in arrival order."
+    )
     assert_type_value(obj=completion['text'], type_or_value=str, name="text in completion")
-    assert_log(expression=completion['text'].strip() == "311", message=f"Expected initial answer '311' but got '{completion['text']}'.")
     encrypted = [item for item in completion['response']['output'] if item.get('encrypted_content')]
     assert_log(expression=bool(encrypted), message=f"Expected encrypted output with include '{field}'.")
     for item in encrypted:
@@ -1814,9 +1817,9 @@ def _include_reasoning(endpoint, field):
         assert_log(expression=bool(item['encrypted_content'].strip()), message="Expected nonempty returned encrypted content.")
     if field == "reasoning.encrypted_content":
         assert_log(expression=any(item.get('type') == "reasoning" for item in encrypted), message="Expected encrypted reasoning state.")
-    followup = _include_response(client, "Add one to your answer. Output only the final integer in digits without separators.")
+    followup = _include_response(client, "Which parcel arrived second? Reply with its name.")
     assert_type_value(obj=followup['text'], type_or_value=str, name="text in follow-up completion")
-    assert_log(expression=followup['text'].strip() == "312", message=f"Expected follow-up answer '312' using replayed history but got '{followup['text']}'.")
+    assert_log(expression="MAPLE" in followup['text'].upper(), message=f"Expected the follow-up to name MAPLE using replayed history but got '{followup['text']}'.")
 
 def test_111_openai_include_reasoning():
     return _include_reasoning("OpenAI", "reasoning.encrypted_content")

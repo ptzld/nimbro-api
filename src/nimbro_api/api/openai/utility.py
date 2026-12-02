@@ -1,4 +1,5 @@
 import datetime
+from urllib.parse import urlsplit
 
 import nimbro_api
 from nimbro_api.utility.api import get_request
@@ -12,31 +13,25 @@ def validate_connection(self, api_key):
         success = True
         message = "Not probing Models API for endpoint that does not contain a Models URL."
     else:
-        if self._settings['validate_model'] is not True:
-            # query cache
-            success, message, cache = nimbro_api.query_cache(
-                category="models",
-                identifier=self._endpoint['models_url'],
-                age=self._settings['validate_model'],
-                mute=True
-            )
-            self._logger.debug(message)
-        else:
-            success = False
+        age = 0 if self._settings['validate_model'] is True else self._settings['validate_model']
+        success, message, models = self.get_models(age=age, api_key=api_key)
         if success:
-            models = cache['data']
-        else:
-            # use Models API
-            success, message, models = self.get_models(age=0, api_key=api_key)
-            if success:
-                if len(models) == 0:
-                    self._logger.warn(message)
-                else:
-                    self._logger.debug(message)
+            if len(models) == 0:
+                self._logger.warn(message)
+            else:
+                self._logger.debug(message)
 
-        if success:
             # evaluate
-            if self._settings['model'] in models or self._settings['model'].split(':', 1)[0] in models:
+            model = self._settings['model']
+            flavor = self._endpoint.get('api_flavor')
+            if flavor is None and urlsplit(self._endpoint['api_url']).hostname in {"openrouter.ai", "eu.openrouter.ai", "us.openrouter.ai"}:
+                flavor = "openrouter"
+            if model not in models and flavor == "openrouter":
+                # Only routing variants are absent from OpenRouter's catalog.
+                slug, *variants = model.split(":")
+                routing = {"nitro", "floor", "exacto", "online"}
+                model = ":".join([slug] + [variant for variant in variants if variant not in routing])
+            if model in models:
                 message = f"Model '{self._settings['model']}' is served under Models API '{self._endpoint['models_url']}'."
             else:
                 raise UnrecoverableError(f"Model '{self._settings['model']}' is not served under Models API '{self._endpoint['models_url']}': {models}")
@@ -65,7 +60,7 @@ def get_models(self, age, api_key=None):
             age=age,
             mute=True
         )
-        if success:
+        if success and isinstance(cache['data'], list) and all(isinstance(model, str) and model.strip() for model in cache['data']):
             cached_stamp = datetime.datetime.fromisoformat(cache['stamp'])
             now_stamp = datetime.datetime.now(datetime.timezone.utc)
             delta = (now_stamp - cached_stamp).total_seconds()
@@ -105,14 +100,18 @@ def get_models(self, age, api_key=None):
 
     # parse response
     try:
-        response = response.json()
-        # self._logger.warn(f"Keys: {response.keys()}")
-        # self._logger.warn(f"object: {response['object']}")
-        # self._logger.warn(f"len(data): {len(response['data'])}")
-        models = [m['id'] for m in response['data']]
+        data = response.json()['data']
+        assert_type_value(obj=data, type_or_value=list, name="key 'data' in Models API response")
+        models = []
+        for index, entry in enumerate(data):
+            model = entry['id']
+            name = f"key 'id' in Models API entry '{index}'"
+            assert_type_value(obj=model, type_or_value=str, name=name)
+            assert_log(expression=bool(model.strip()), message=f"Expected a nonblank model ID in {name}.")
+            models.append(model)
     except Exception as e:
         success = False
-        message = f"Failed to parse response from Models API '{self._endpoint['api_url']}': {repr(e)}"
+        message = f"Failed to parse response from Models API '{self._endpoint['models_url']}': {repr(e)}"
         models = None
     else:
         if len(models) == 0:

@@ -1,11 +1,12 @@
 import os
-import math
+import sys
 import time
 import atexit
 import asyncio
 import threading
 import importlib.util
 import concurrent.futures
+from urllib.parse import urlsplit
 
 import httpx
 
@@ -495,7 +496,7 @@ def _assert_timeout(timeout):
         for i, t in enumerate(timeout):
             assert_type_value(obj=t, type_or_value=[float, int, "default", None], name=f"element '{i}' in argument 'timeout'")
             if isinstance(t, (int, float)):
-                assert_log(expression=math.isfinite(t) and t > 0.0, message=f"Expected element '{i}' in argument 'timeout' to be positive and finite, 'default', or None but got '{t}'.")
+                assert_log(expression=0 < t <= sys.float_info.max, message=f"Expected element '{i}' in argument 'timeout' to be positive and finite, 'default', or None but got '{t}'.")
 
 def _process_response(api_name, api_url, response, duration, logger):
     status_code = response.status_code
@@ -606,6 +607,7 @@ def validate_endpoint(endpoint, *, flavors, require_key, require_name, allow_mod
         - If argument 'flavors' is provided and non-empty, "api_flavor" is also required and it's value must be in 'flavors'.
         - The only permitted optional key is "models_url", when 'allow_models' is `True`.
         - All keys and values in 'endpoint' must be non-empty strings, except the value of key "key_value", which can be an empty string.
+        - 'api_url' and 'models_url' must be absolute HTTP or HTTPS URLs with a host and a valid port if specified.
         - The value of "key_type" must be either "environment" or "plain".
     """
     # parse arguments
@@ -642,6 +644,17 @@ def validate_endpoint(endpoint, *, flavors, require_key, require_name, allow_mod
             assert_log(expression=len(endpoint[key].strip()) > 0, message=f"Expected a nonempty, non-whitespace value of key 'name' in {setting_name} but got '{endpoint[key]}'.")
         if key != "key_value":
             assert_log(expression=len(endpoint[key]) > 0, message=f"Expected value of key '{key}' in {setting_name} to be a non-empty string.")
+        if key in ["api_url", "models_url"]:
+            value = endpoint[key]
+            try:
+                url = httpx.URL(value)
+                port = urlsplit(value).port
+                valid = (url.scheme in ["http", "https"] and url.is_absolute_url
+                         and (port is None or 0 <= port <= 65535)
+                         and "\\" not in value and not any(char.isspace() for char in value))
+            except (ValueError, httpx.InvalidURL):
+                valid = False
+            assert_log(expression=valid, message=f"Expected an absolute HTTP or HTTPS URL with a valid host and port in key '{key}' of {setting_name} but got '{value}'.")
 
     if has_flavors:
         assert_type_value(obj=endpoint['api_flavor'], type_or_value=flavors, name=f"key 'api_flavor' in {setting_name}")

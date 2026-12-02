@@ -74,6 +74,7 @@ class Logger:
 
         settings = update_dict(old_dict=default_settings, new_dict=settings)
         self.set_settings(settings=settings)
+        self._initial_settings = self.get_settings()
 
     def _get_effective_name(self):
         return self._settings['name']
@@ -244,7 +245,7 @@ class Logger:
             settings (dict | None, optional):
                 New settings to apply. Settings not contained are kept.
                 See the documentation of `get_settings()` for a comprehensive list of all available settings.
-                Use `None` to reset all settings to their initial values. Defaults to `None`.
+                Use `None` without keyword arguments to reset all settings to their initial values. Defaults to `None`.
             **kwargs:
                 All settings (see `get_settings()`) can also be configured via keyword arguments.
                 When doing so, 'settings' must be `None` or an empty `dict`.
@@ -257,16 +258,18 @@ class Logger:
         if len(kwargs) > 0:
             assert_log(expression=settings is None or len(settings) == 0, message="Expected settings to be passed as either a dictionary via the 'settings' argument or as keyword arguments, but not both.")
             settings = kwargs
+        if settings is None:
+            self._settings = copy.deepcopy(self._initial_settings)
+            return
 
         settings = update_dict(old_dict=self._settings, new_dict=settings)
 
         assert_keys(obj=settings, keys=default_settings.keys(), mode="match", name="settings")
+        assert_type_value(obj=settings['severity'], type_or_value=[str, int, None], name="setting 'severity'")
         if isinstance(settings['severity'], str):
             settings['severity'] = settings['severity'].lower().strip()
-        elif settings['severity'] in self._method_severity:
-            settings['severity'] = self._method_severity[settings['severity']]
-
-        if settings['severity'] in [0, 10, 20, 30, 40, 50]:
+        elif isinstance(settings['severity'], int):
+            assert_type_value(obj=settings['severity'], type_or_value=[0, 10, 20, 30, 40, 50], name="setting 'severity'")
             settings['severity'] = {0: "off", 10: "debug", 20: "info", 30: "warn", 40: "error", 50: "fatal"}[settings['severity']]
         assert_type_value(obj=settings['severity'], type_or_value=["off", "debug", "info", "warn", "error", "fatal", None], name="setting 'severity'")
         assert_type_value(obj=settings['name'], type_or_value=[str, None], name="setting 'name'")

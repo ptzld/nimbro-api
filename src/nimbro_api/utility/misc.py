@@ -384,13 +384,15 @@ def count_duplicates(iterable, *, include_unique=False):
         dict: A mapping of items to their respective occurrence counts.
     """
     # parse arguments
-    if not iter(iterable):
-        raise UnrecoverableError("Expected value of argument 'iterable' to be iterable.")
+    try:
+        iterator = iter(iterable)
+    except TypeError:
+        assert_log(expression=False, message="Expected value of argument 'iterable' to be iterable.")
     assert_type_value(obj=include_unique, type_or_value=bool, name="argument 'include_unique'")
 
     # count duplicates
     count_dict = {}
-    for item in iterable:
+    for item in iterator:
         try:
             hash(item)
         except Exception as e:
@@ -843,7 +845,7 @@ def format_obj(obj, *, cutoff=-1):
     """
     # parse arguments
     assert_type_value(obj=cutoff, type_or_value=[int, None], name="argument 'cutoff'")
-    if cutoff < 0:
+    if cutoff is not None and cutoff < 0:
         cutoff = FORMAT_CUTOFF
 
     # format object

@@ -84,6 +84,7 @@ class Transcriptions(Client):
             model (str):
                 Name of the model used (see `get_models()`).
             validate_model (float | int | bool):
+                Numeric cache ages must be non-negative. Use `0` to force a fresh check.
                 Checks are skipped when the selected endpoint has no 'models_url'.
                 Validate the set 'model' is available with the Models API of the set 'endpoint' when using `get_transcription()`:
                 - Use `float` or `int` to set the time in seconds permitted for cached responses to be reused before requesting a new one.

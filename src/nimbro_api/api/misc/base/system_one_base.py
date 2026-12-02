@@ -1,3 +1,4 @@
+import sys
 import json
 import math
 import time
@@ -46,7 +47,7 @@ class SystemOneBase(ClientBase):
         assert_type_value(obj=settings['timeout_connect'], type_or_value=[float, int, None], name="setting 'timeout_connect'")
         if settings['timeout_connect'] is not None:
             assert_log(
-                expression=math.isfinite(settings['timeout_connect']) and settings['timeout_connect'] > 0.0,
+                expression=0 < settings['timeout_connect'] <= sys.float_info.max,
                 message=f"Expected setting 'timeout_connect' to be None or positive and finite but got '{settings['timeout_connect']}'."
             )
 
@@ -54,7 +55,7 @@ class SystemOneBase(ClientBase):
         assert_type_value(obj=settings['timeout_read'], type_or_value=[float, int, None], name="setting 'timeout_read'")
         if settings['timeout_read'] is not None:
             assert_log(
-                expression=math.isfinite(settings['timeout_read']) and settings['timeout_read'] > 0.0,
+                expression=0 < settings['timeout_read'] <= sys.float_info.max,
                 message=f"Expected setting 'timeout_read' to be None or positive and finite but got '{settings['timeout_read']}'."
             )
 

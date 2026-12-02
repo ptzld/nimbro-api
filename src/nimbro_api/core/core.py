@@ -147,11 +147,14 @@ class Core(Client):
                         If `True`, all logs emitted by this function are muted. Defaults to `False`.
 
         Returns:
-            tuple[bool, str, dict[str] | str | None]: A tuple containing:
+            tuple[bool, str, dict[str, dict[str, str]] | str | None]: A tuple containing:
                 - bool: `True` if the operation succeeded, `False` otherwise.
                 - str: A descriptive message about the operation result.
-                - dict[str] | str | None: All cached API keys (`dict[str]`) mapping names (`str`)
-                  to keys (`str`), the API key for the requested `name` (`str`), or `None` if not successful.
+                - dict[str, dict[str, str]] | str | None: With a name, the API key string.
+                  With 'name' set to `None`, a copy of the cached records keyed by API key name.
+                  Each record contains 'stamp' (an ISO 8601 UTC timestamp string) and 'data'
+                  (the API key string). On failure, including a missing 'keys' cache category,
+                  the payload is `None`.
         """
         return self._base.wrap(1, self._base.get_api_key, name, **kwargs)
 
@@ -205,10 +208,15 @@ class Core(Client):
                         If `True`, all logs emitted by this function are muted. Defaults to `False`.
 
         Returns:
-            tuple[bool, str]: A tuple containing:
+            tuple[bool, str, dict | None]: A tuple containing:
                 - bool: `True` if the operation succeeded, `False` otherwise.
                 - str: A descriptive message about the operation result.
-                - any: The cached data corresponding to the query, or `None` if not successful.
+                - dict | None: A deep copy of the matching cache data. With no category,
+                  the dictionary maps category names to dictionaries of identifiers and records.
+                  With a category alone, it maps identifiers to records. With both a category
+                  and an identifier, it is one record containing 'stamp' (an ISO 8601 UTC
+                  timestamp string) and 'data' (the cached value). A missing category or
+                  identifier, a record older than 'age', or another failure yields `None`.
         """
         return self._base.wrap(1, self._base.query_cache, category, identifier, age, **kwargs)
 

@@ -395,8 +395,9 @@ class ClientBase:
             if len(kwargs) > 0 and function.__name__ != "set_settings":
                 with self._lock_settings:
                     settings = copy.deepcopy(self._settings)
-                for kwarg in copy.deepcopy(kwargs):
-                    if kwarg in settings and settings[kwarg] == kwargs[kwarg]:
+                for kwarg, value in kwargs.copy().items():
+                    # Container equality can hide type changes in nested settings.
+                    if kwarg in settings and type(value) in (bool, int, float, str, type(None)) and type(value) is type(settings[kwarg]) and value == settings[kwarg]:
                         kwargs.pop(kwarg)
                 if len(kwargs) > 0:
                     keys = {key.split(".", 1)[0] for key in kwargs}

@@ -1,5 +1,5 @@
 import os
-import math
+import sys
 import time
 import random
 import string
@@ -100,7 +100,7 @@ class ImagesBase(ClientBase):
         assert_type_value(obj=settings['timeout_connect'], type_or_value=[float, int, None], name="setting 'timeout_connect'")
         if settings['timeout_connect'] is not None:
             assert_log(
-                expression=math.isfinite(settings['timeout_connect']) and settings['timeout_connect'] > 0.0,
+                expression=0 < settings['timeout_connect'] <= sys.float_info.max,
                 message=f"Expected setting 'timeout_connect' to be None or positive and finite but got '{settings['timeout_connect']}'."
             )
 
@@ -108,7 +108,7 @@ class ImagesBase(ClientBase):
         assert_type_value(obj=settings['timeout_read'], type_or_value=[float, int, None], name="setting 'timeout_read'")
         if settings['timeout_read'] is not None:
             assert_log(
-                expression=math.isfinite(settings['timeout_read']) and settings['timeout_read'] > 0.0,
+                expression=0 < settings['timeout_read'] <= sys.float_info.max,
                 message=f"Expected setting 'timeout_read' to be None or positive and finite but got '{settings['timeout_read']}'."
             )
 
@@ -451,6 +451,7 @@ class ImagesBase(ClientBase):
                 # self._logger.warn(f"type(response['data'][0]): {type(response['data'][0])}")   # [2025-11-17T18:08:57.624515]: type(response['data'][0]): <class 'dict'>
                 # self._logger.warn(f"response['data'][0].keys(): {response['data'][0].keys()}") # [2025-11-17T18:08:57.624515]: response['data'][0].keys(): dict_keys(['b64_json'])
                 image_b64 = response['data'][0]['b64_json']
+                assert_type_value(obj=image_b64, type_or_value=str, name="key 'b64_json' in image response")
             except Exception as e:
                 success = False
                 message = f"Failed to parse response from Images API '{self._endpoint['api_url']}': {repr(e)}"

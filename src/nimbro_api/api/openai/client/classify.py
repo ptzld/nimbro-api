@@ -94,6 +94,7 @@ class Classify(Client):
             model (str | None):
                 Name of the model used (see `get_models()`). If not provided, server-side model selection applies.
             validate_model (float | int | bool):
+                Numeric cache ages must be non-negative. Use `0` to force a fresh check.
                 Checks are skipped when the selected endpoint has no 'models_url' or 'model' is `None`.
                 Validate the set 'model' is available with the Models API of the set 'endpoint' when using `classify()`:
                 - Use `float` or `int` to set the time in seconds permitted for cached responses to be reused before requesting a new one.

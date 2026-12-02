@@ -839,7 +839,7 @@ class VlmGistBase(ClientBase):
 
         if validate_settings:
             from ..client.vlm_gist import VlmGist
-            client = VlmGist(logger_severity=50)
+            client = VlmGist(logger_severity="fatal")
             temp = copy.deepcopy(settings)
             temp['logger_severity'] = "off"
             success, message = client.set_settings(settings=temp)

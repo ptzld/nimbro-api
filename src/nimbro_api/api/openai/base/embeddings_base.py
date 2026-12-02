@@ -1,6 +1,6 @@
 import os
+import sys
 import copy
-import math
 import time
 import datetime
 
@@ -95,7 +95,7 @@ class EmbeddingsBase(ClientBase):
         assert_type_value(obj=settings['timeout_connect'], type_or_value=[float, int, None], name="setting 'timeout_connect'")
         if settings['timeout_connect'] is not None:
             assert_log(
-                expression=math.isfinite(settings['timeout_connect']) and settings['timeout_connect'] > 0.0,
+                expression=0 < settings['timeout_connect'] <= sys.float_info.max,
                 message=f"Expected setting 'timeout_connect' to be None or positive and finite but got '{settings['timeout_connect']}'."
             )
 
@@ -103,7 +103,7 @@ class EmbeddingsBase(ClientBase):
         assert_type_value(obj=settings['timeout_read'], type_or_value=[float, int, None], name="setting 'timeout_read'")
         if settings['timeout_read'] is not None:
             assert_log(
-                expression=math.isfinite(settings['timeout_read']) and settings['timeout_read'] > 0.0,
+                expression=0 < settings['timeout_read'] <= sys.float_info.max,
                 message=f"Expected setting 'timeout_read' to be None or positive and finite but got '{settings['timeout_read']}'."
             )
 
@@ -646,15 +646,26 @@ class EmbeddingsBase(ClientBase):
             if success:
                 try:
                     response = response.json()
-                    # self._logger.warn(f"Keys: {response.keys()}")                                        # [2025-11-14T15:37:54.660865]: Keys: dict_keys(['object', 'data', 'model', 'usage'])
-                    # self._logger.warn(f"object: {response['object']}")                                   # [2025-11-14T15:37:54.660865]: object: list
-                    # self._logger.warn(f"len(data): {len(response['data'])}")                             # [2025-11-14T15:37:54.660865]: len(data): 1
-                    # self._logger.warn(f"response['data'][0].keys(): {response['data'][0].keys()}")       # [2025-11-14T15:37:54.660865]: response['data'][0].keys(): dict_keys(['object', 'index', 'embedding'])
-                    # self._logger.warn(f"response['data'][0]['object']: {response['data'][0]['object']}") # [2025-11-14T15:37:54.660865]: response['data'][0]['object']: embedding
-                    # self._logger.warn(f"response['data'][0]['index']: {response['data'][0]['index']}")   # [2025-11-14T15:37:54.660865]: response['data'][0]['index']: 0
-                    # self._logger.warn(f"model: {response['model']}")                                     # [2025-11-14T15:37:54.660865]: model: text-embedding-3-large
-                    # self._logger.warn(f"usage: {response['usage']}")                                     # [2025-11-14T15:37:54.660865]: usage: {'prompt_tokens': 32, 'total_tokens': 32}
-                    new_embeddings += [response['data'][i]['embedding'] for i in range(len(response['data']))]
+                    rows = response['data']
+                    batch_size = len(missing_texts_post)
+                    assert_type_value(obj=rows, type_or_value=list, name="key 'data' in embeddings response")
+                    assert_log(expression=len(rows) == batch_size, message=f"Expected '{batch_size}' embedding rows but got '{len(rows)}'.")
+                    batch_embeddings = [None] * batch_size
+                    for row in rows:
+                        index = row['index']
+                        assert_type_value(obj=index, type_or_value=int, name="key 'index' in embedding row")
+                        assert_log(expression=0 <= index < batch_size, message=f"Expected embedding index in range [0, {batch_size}) but got '{index}'.")
+                        assert_log(expression=batch_embeddings[index] is None, message=f"Expected a unique embedding index but got '{index}' twice.")
+                        vector = row['embedding']
+                        assert_type_value(obj=vector, type_or_value=list, name=f"embedding at index '{index}'")
+                        assert_log(expression=len(vector) > 0, message=f"Expected a non-empty embedding at index '{index}'.")
+                        for j, value in enumerate(vector):
+                            if isinstance(value, float):
+                                continue
+                            assert_type_value(obj=value, type_or_value=int, name=f"numeric component '{j}' of embedding at index '{index}'")
+                            vector[j] = float(value)
+                        batch_embeddings[index] = vector
+                    new_embeddings.extend(batch_embeddings)
                 except Exception as e:
                     success = False
                     message = f"Failed to parse response from Embeddings API '{self._endpoint['api_url']}': {repr(e)}"
@@ -666,9 +677,8 @@ class EmbeddingsBase(ClientBase):
         if success:
             # collect results
             map_text_embedding = dict(zip(missing_texts_unique, new_embeddings))
-            new_embeddings = [map_text_embedding[t] for t in texts if t in missing_texts_unique]
-            for i, embedding in enumerate(new_embeddings):
-                embeddings[missing_idx[i]] = embedding
+            for i in missing_idx:
+                embeddings[i] = map_text_embedding[texts[i]]
             if input_is_list:
                 embedding = embeddings
             else:

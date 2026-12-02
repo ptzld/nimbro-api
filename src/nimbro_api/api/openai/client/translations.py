@@ -83,12 +83,13 @@ class Translations(Client):
             model (str):
                 Name of the model used (see `get_models()`).
             validate_model (float | int | bool):
+                Numeric cache ages must be non-negative. Use `0` to force a fresh check.
                 Checks are skipped when the selected endpoint has no 'models_url'.
                 Validate the set 'model' is available with the Models API of the set 'endpoint' when using `get_translation()`:
                 - Use `float` or `int` to set the time in seconds permitted for cached responses to be reused before requesting a new one.
                 - Use `True` to force validation, or `False` to deactivate it.
             temperature (float | int):
-                Sampling temperature for the transcription process (from 0.0 to 1.0).
+                Sampling temperature for the translation process (from 0.0 to 1.0).
             prompt (str):
                 Guide the model's style in English, or use an empty string for default behavior.
             response_format (str):
@@ -190,7 +191,7 @@ class Translations(Client):
 
         Args:
             audio (str | bytes):
-                The audio file to be transcribed as a local path, URL, Base64 encoding (all `str`), or raw `bytes`.
+                The audio file to be translated as a local path, URL, Base64 encoding (all `str`), or raw `bytes`.
                 Supported types: [flac, mp3, mp4, mpeg, mpga, m4a, ogg, wav, webm].
             **kwargs:
                 All settings (see `get_settings()`) can also be configured via keyword arguments from here.

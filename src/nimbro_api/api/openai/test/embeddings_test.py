@@ -1,5 +1,8 @@
 import os
 import uuid
+from unittest.mock import patch
+
+import httpx
 
 import nimbro_api
 from nimbro_api.utility.misc import assert_type_value, assert_log
@@ -10,29 +13,60 @@ def test_1_utilities():
 
     settings = client.get_settings()
     assert_type_value(obj=settings['endpoint']['key_type'], type_or_value="environment", name="key 'key_type' of default endpoint")
-    key_name = settings['endpoint']['key_value']
-    key_before = os.getenv(key_name)
+    key_name = f"NIMBRO_API_TEST_KEY_{uuid.uuid4().hex}"
+    settings['endpoint']['key_value'] = key_name
     key_now = "supersecretkey"
     try:
         os.environ[key_name] = key_now
-        success, message, api_key = client.get_api_key()
+        success, message, api_key = client.get_api_key(endpoint=settings['endpoint'])
         assert_type_value(obj=success, type_or_value=bool, name="success")
         assert_type_value(obj=message, type_or_value=str, name="message")
         assert_log(expression=success, message=message)
         assert_type_value(obj=api_key, type_or_value=key_now, name="API key")
         assert_type_value(obj=os.getenv(key_name), type_or_value=key_now, name=f"environment variable '{key_name}' (pre)")
 
-        key_after = key_before or key_now
+        key_after = "updated-test-key"
         success, message = nimbro_api.set_api_key(name=key_name, key=key_after)
         assert_type_value(obj=success, type_or_value=bool, name="success")
         assert_type_value(obj=message, type_or_value=str, name="message")
         assert_log(expression=success, message=message)
         assert_type_value(obj=os.getenv(key_name), type_or_value=key_after, name=f"environment variable '{key_name}' (post)")
     finally:
-        if key_before is None:
-            os.environ.pop(key_name, None)
-        else:
-            os.environ[key_name] = key_before
+        os.environ.pop(key_name, None)
+        nimbro_api.clear_cache(category="keys", identifier=key_name, mute=True)
+
+def test_1_utilities_batch_rows():
+    endpoint = {'name': "test", 'api_url': "https://example.invalid/embeddings", 'key_type': "plain", 'key_value': ""}
+    client = Embeddings(endpoint=endpoint, validate_model=False, max_batch_size=2, cache_read=False, retry=False)
+    target = "nimbro_api.api.openai.base.embeddings_base.post_request"
+
+    def response(rows):
+        return True, "", httpx.Response(200, json={'data': rows})
+
+    first = {'index': 0, 'embedding': [1]}
+    second = {'index': 1, 'embedding': [2.5]}
+    for rows in ([first], [first, second, first], [first, first], [first, dict(second, index=True)],
+                 [first, dict(second, index=-1)], [first, dict(second, index=2)], [first, dict(second, index=1.0)],
+                 [first, dict(second, embedding="2")], [first, dict(second, embedding=[False])]):
+        with patch(target, return_value=response(rows)) as post, patch.object(nimbro_api, "register_deferred_job") as cache:
+            success, message, result = client.get_embedding(["a", "b"], retry=1, mute=True)
+            assert_log(expression=not success and result is None and post.call_count == 2, message=message)
+            cache.assert_not_called()
+
+    responses = [response([second, first]), response([{'index': 0, 'embedding': [3.5]}])]
+    with patch(target, side_effect=responses) as post, patch.object(nimbro_api, "register_deferred_job") as cache:
+        success, message, result = client.get_embedding([], mute=True)
+        assert_log(expression=success and result == [], message=message)
+        post.assert_not_called()
+        cache.assert_not_called()
+        with patch.object(client._base, "query_embeddings", return_value=[None, [9.0], None, None, None]):
+            success, message, result = client.get_embedding(["a", "cached", "b", "a", "c"], mute=True)
+        assert_log(expression=success and result == [[1.0], [9.0], [2.5], [1.0], [3.5]], message=message)
+        assert_type_value(obj=result[0][0], type_or_value=float, name="first embedding component")
+        batches = [call.kwargs['data']['input'] for call in post.call_args_list]
+        assert_log(expression=batches == [["a", "b"], ["c"]], message=f"Unexpected batches: {batches}")
+        job = cache.call_args.kwargs['job'][1]
+        assert_log(expression=job['texts'] == ["a", "b", "a", "c"] and job['embeddings'] == [[1.0], [2.5], [1.0], [3.5]], message="Unexpected cache job.")
 
 def test_2_endpoint():
     client = Embeddings(endpoint="OpenAI") # Models API from OpenRouter does not include embedding models

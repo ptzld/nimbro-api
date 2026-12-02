@@ -1,4 +1,4 @@
-import math
+import sys
 import time
 import copy
 
@@ -67,7 +67,7 @@ class Sam2RealtimeBase(ClientBase):
         assert_type_value(obj=settings['timeout_connect'], type_or_value=[float, int, None], name="setting 'timeout_connect'")
         if settings['timeout_connect'] is not None:
             assert_log(
-                expression=math.isfinite(settings['timeout_connect']) and settings['timeout_connect'] > 0.0,
+                expression=0 < settings['timeout_connect'] <= sys.float_info.max,
                 message=f"Expected setting 'timeout_connect' to be None or positive and finite but got '{settings['timeout_connect']}'."
             )
 
@@ -75,7 +75,7 @@ class Sam2RealtimeBase(ClientBase):
         assert_type_value(obj=settings['timeout_read'], type_or_value=[float, int, None], name="setting 'timeout_read'")
         if settings['timeout_read'] is not None:
             assert_log(
-                expression=math.isfinite(settings['timeout_read']) and settings['timeout_read'] > 0.0,
+                expression=0 < settings['timeout_read'] <= sys.float_info.max,
                 message=f"Expected setting 'timeout_read' to be None or positive and finite but got '{settings['timeout_read']}'."
             )
 
@@ -83,7 +83,7 @@ class Sam2RealtimeBase(ClientBase):
         assert_type_value(obj=settings['timeout_read_load'], type_or_value=[float, int, None], name="setting 'timeout_read_load'")
         if settings['timeout_read_load'] is not None:
             assert_log(
-                expression=math.isfinite(settings['timeout_read_load']) and settings['timeout_read_load'] > 0.0,
+                expression=0 < settings['timeout_read_load'] <= sys.float_info.max,
                 message=f"Expected setting 'timeout_read_load' to be None or positive and finite but got '{settings['timeout_read_load']}'."
             )
 
@@ -91,7 +91,7 @@ class Sam2RealtimeBase(ClientBase):
         assert_type_value(obj=settings['timeout_read_infer'], type_or_value=[float, int, None], name="setting 'timeout_read_infer'")
         if settings['timeout_read_infer'] is not None:
             assert_log(
-                expression=math.isfinite(settings['timeout_read_infer']) and settings['timeout_read_infer'] > 0.0,
+                expression=0 < settings['timeout_read_infer'] <= sys.float_info.max,
                 message=f"Expected setting 'timeout_read_infer' to be None or positive and finite but got '{settings['timeout_read_infer']}'."
             )
 

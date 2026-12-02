@@ -1,8 +1,8 @@
 import os
 import re
+import sys
 import copy
 import json
-import math
 import time
 import uuid
 import queue
@@ -227,7 +227,7 @@ class ChatCompletionsBase(ClientBase):
         assert_type_value(obj=settings['timeout_connect'], type_or_value=[float, int, None], name="setting 'timeout_connect'")
         if settings['timeout_connect'] is not None:
             assert_log(
-                expression=math.isfinite(settings['timeout_connect']) and settings['timeout_connect'] > 0.0,
+                expression=0 < settings['timeout_connect'] <= sys.float_info.max,
                 message=f"Expected setting 'timeout_connect' to be None or positive and finite but got '{settings['timeout_connect']}'."
             )
 
@@ -235,7 +235,7 @@ class ChatCompletionsBase(ClientBase):
         assert_type_value(obj=settings['timeout_read'], type_or_value=[float, int, None], name="setting 'timeout_read'")
         if settings['timeout_read'] is not None:
             assert_log(
-                expression=math.isfinite(settings['timeout_read']) and settings['timeout_read'] > 0.0,
+                expression=0 < settings['timeout_read'] <= sys.float_info.max,
                 message=f"Expected setting 'timeout_read' to be None or positive and finite but got '{settings['timeout_read']}'."
             )
 
@@ -243,7 +243,7 @@ class ChatCompletionsBase(ClientBase):
         assert_type_value(obj=settings['timeout_chunk_first'], type_or_value=[float, int, None], name="setting 'timeout_chunk_first'")
         if settings['timeout_chunk_first'] is not None:
             assert_log(
-                expression=math.isfinite(settings['timeout_chunk_first']) and settings['timeout_chunk_first'] > 0.0,
+                expression=0 < settings['timeout_chunk_first'] <= sys.float_info.max,
                 message=f"Expected setting 'timeout_chunk_first' to be None or positive and finite but got '{settings['timeout_chunk_first']}'."
             )
 
@@ -251,7 +251,7 @@ class ChatCompletionsBase(ClientBase):
         assert_type_value(obj=settings['timeout_chunk_next'], type_or_value=[float, int, None], name="setting 'timeout_chunk_next'")
         if settings['timeout_chunk_next'] is not None:
             assert_log(
-                expression=math.isfinite(settings['timeout_chunk_next']) and settings['timeout_chunk_next'] > 0.0,
+                expression=0 < settings['timeout_chunk_next'] <= sys.float_info.max,
                 message=f"Expected setting 'timeout_chunk_next' to be None or positive and finite but got '{settings['timeout_chunk_next']}'."
             )
 
@@ -259,7 +259,7 @@ class ChatCompletionsBase(ClientBase):
         assert_type_value(obj=settings['timeout_completion'], type_or_value=[float, int, None], name="setting 'timeout_completion'")
         if settings['timeout_completion'] is not None:
             assert_log(
-                expression=math.isfinite(settings['timeout_completion']) and settings['timeout_completion'] > 0.0,
+                expression=0 < settings['timeout_completion'] <= sys.float_info.max,
                 message=f"Expected setting 'timeout_completion' to be None or positive and finite but got '{settings['timeout_completion']}'."
             )
 
@@ -539,7 +539,7 @@ class ChatCompletionsBase(ClientBase):
                         if element['type'] == modality:
                             if lut[modality]['prefix'] != "" and element[modality][lut[modality]['data']][:len(lut[modality]['prefix'])] == lut[modality]['prefix']:
                                 self._logger.debug(f"Provided {lut[modality]['name']} is Base64-encoded.")
-                            elif is_base64(element[modality][lut[modality]['data']]):
+                            elif is_base64(element[modality][lut[modality]['data']]) and not os.path.isfile(element[modality][lut[modality]['data']]):
                                 self._logger.debug(f"Provided {lut[modality]['name']} is Base64-encoded without prefix.")
                                 message['content'][i][modality][lut[modality]['data']] = f"{lut[modality]['prefix']}{element[modality][lut[modality]['data']]}"
                             elif is_url(element[modality][lut[modality]['data']]):
@@ -1709,7 +1709,7 @@ class ChatCompletionsBase(ClientBase):
                 if self._settings['logger_debug_chunks']:
                     self._logger.debug(f"Chunk contains '{key}'.")
                 if not isinstance(chunk[key], str):
-                    raise AssertionError(f"Expected value of key '{key}' to be of type 'str' but got '{type(chunk['key']).__name__}': {chunk}")
+                    raise AssertionError(f"Expected value of key '{key}' to be of type 'str' but got '{type(chunk[key]).__name__}': {chunk}")
                 reasoning += chunk[key]
 
         # chunk contains text
@@ -1901,7 +1901,7 @@ class ChatCompletionsBase(ClientBase):
                 if text != "":
                     response_msg += f"\n{escape['cyan']}{escape['bold']}>{escape['end']} Text\n{escape['cyan']}{escape['bold']}'{escape['end']}\n{text}\n{escape['cyan']}{escape['bold']}'{escape['end']}\n"
                 if len(tool_calls) > 0:
-                    tool_msg = ',\n'.join([f"{(str(i) + ': ') if len(tool_calls) > 1 else ''}{print_unvalidated_tool(tool)}" for i, tool in enumerate(tool_calls)])
+                    tool_msg = ",\n".join([f"{(str(i) + ': ') if len(tool_calls) > 1 else ''}{print_unvalidated_tool(tool)}" for i, tool in enumerate(tool_calls)])
                     if len(tool_calls) > 1:
                         tool_msg = f"[{tool_msg}]"
                     response_msg += f"\n{escape['white']}{escape['bold']}>{escape['end']} Tool-call{'' if len(tool_calls) == 1 else 's'}\n{tool_msg}\n"
@@ -1910,7 +1910,7 @@ class ChatCompletionsBase(ClientBase):
             elif text != "":
                 response_msg = f"{escape['green']}{escape['bold']}{escape['underline']}Text-completion{escape['end']}{choice_str}:\n{escape['cyan']}{escape['bold']}'{escape['end']}\n{text}\n{escape['cyan']}{escape['bold']}'{escape['end']}"
             elif len(tool_calls) > 0:
-                tool_msg = '\n'.join([f"{(str(i) + ': ') if len(tool_calls) > 1 else ''}{print_unvalidated_tool(tool)}" for i, tool in enumerate(tool_calls)])
+                tool_msg = "\n".join([f"{(str(i) + ': ') if len(tool_calls) > 1 else ''}{print_unvalidated_tool(tool)}" for i, tool in enumerate(tool_calls)])
                 response_msg = f"{escape['green']}{escape['bold']}{escape['underline']}Tool-completion{escape['end']}{choice_str}:\n{tool_msg}"
             else:
                 response_msg = f"{escape['green']}{escape['bold']}{escape['underline']}Malformed-completion{escape['end']}{choice_str}:\n> Reasoning: {reasoning}\n> Text: {text}\n> Tool-calls: {tool_calls}\n"
@@ -2696,7 +2696,7 @@ class ChatCompletionsBase(ClientBase):
             else:
                 if len(self.tools) == 0:
                     message = f"Set tool definition{'' if len(tools) == 1 else 's'}."
-                    tool_msg = message.rstrip(".") + ":\n" + '\n'.join([f"{i}: {json.dumps(tool, indent=2)}" for i, tool in enumerate(tools)])
+                    tool_msg = message.rstrip(".") + ":\n" + "\n".join([f"{i}: {json.dumps(tool, indent=2)}" for i, tool in enumerate(tools)])
                 else:
                     message = "Updated tool definitions."
                     updates = 0
@@ -2706,7 +2706,7 @@ class ChatCompletionsBase(ClientBase):
                         if exists:
                             updates += 1
                         lines.append(f"{i}{'*' if exists else ''}: {json.dumps(tool, indent=2)}")
-                    tool_msg = message.rstrip(".") + ":\n" + '\n'.join(lines)
+                    tool_msg = message.rstrip(".") + ":\n" + "\n".join(lines)
                     if updates > 0:
                         tool_msg += f"\n*tool existed before ('{updates}' of '{len(tools)}')"
 

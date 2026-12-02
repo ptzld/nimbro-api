@@ -466,7 +466,7 @@ def parse_image_b64(image, *, logger=None):
         success, message, image_file = encode_b64(obj=image, name="image", logger=logger)
         if logger is not None and success:
             logger.debug(message)
-    elif is_base64(image):
+    elif is_base64(image) and not os.path.isfile(image):
         success = True
         message = "Provided image is Base64-encoded."
         image_file = image
@@ -527,7 +527,7 @@ def parse_audio_bytes(audio, *, logger=None):
 
     audio_file, audio_path = None, None
     if isinstance(audio, str):
-        if is_base64(audio):
+        if is_base64(audio) and not os.path.isfile(audio):
             if logger is not None:
                 logger.debug("Provided audio is Base64-encoded.")
             success, message, audio_file = decode_b64(string=audio, name="audio", logger=logger)
@@ -603,7 +603,9 @@ def acquire_lock(path):
     # parse arguments
     assert_type_value(obj=path, type_or_value=str, name="argument 'path'")
 
-    os.makedirs(os.path.dirname(path), exist_ok=True)
+    parent = os.path.dirname(path)
+    if parent:
+        os.makedirs(parent, exist_ok=True)
 
     if IS_WINDOWS:
         f = open(path, "a+b")

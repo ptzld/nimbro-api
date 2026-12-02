@@ -407,7 +407,8 @@ example with `PYTHONPATH=src`.
 
 This repository uses its own runner, `nimbro_api.test()`:
 
-- API tests are zero-argument `test_*` functions in `<name>_test.py`, commonly
+- Every test must be callable without arguments; any declared parameters must
+  have defaults. API tests are `test_*` functions in `<name>_test.py`, commonly
   ordered/named `test_1_utilities`, `test_2_endpoint`, `test_3_inference`.
 - Use the shared assertion helpers and established success/message/payload checks.
 - The default `function="utilities"` filter selects offline utility tests.
