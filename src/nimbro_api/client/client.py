@@ -1,5 +1,5 @@
 from .client_base import ClientBase
-from ..utility.misc import assert_type_value, assert_log
+from ..utility.misc import UnrecoverableError, assert_type_value, assert_log
 
 client_default_settings = {
     'logger_severity': None,
@@ -38,15 +38,21 @@ class Client:
                 When doing so, 'settings' must be `None` or an empty `dict`.
 
         Raises:
-            UnrecoverableError: If 'client_base' is not a subclass of `ClientBase` or if initializing it fails.
+            UnrecoverableError: If input arguments are invalid or initialization fails.
         """
-        assert_type_value(obj=client_base, type_or_value=type, name="argument 'client_base'")
-        assert_log(expression=issubclass(client_base, ClientBase), message="Expected value of argument 'client_base' to be a subclass of 'ClientBase'.")
-        assert_type_value(obj=default_settings, type_or_value=[dict, None], name="argument 'default_settings'")
-        defaults = {} if default_settings is None else default_settings.copy()
-        for name, value in client_default_settings.items():
-            defaults.setdefault(name, value)
-        self._base = client_base(settings=settings, default_settings=defaults, **kwargs)
+        try:
+            assert_type_value(obj=client_base, type_or_value=type, name="argument 'client_base'")
+            assert_log(expression=issubclass(client_base, ClientBase), message="Expected value of argument 'client_base' to be a subclass of 'ClientBase'.")
+            assert_type_value(obj=default_settings, type_or_value=[dict, None], name="argument 'default_settings'")
+            defaults = {} if default_settings is None else default_settings.copy()
+            for name, value in client_default_settings.items():
+                defaults.setdefault(name, value)
+            self._base = client_base(settings=settings, default_settings=defaults, **kwargs)
+            self._base._finish_initialization(self)
+        except UnrecoverableError:
+            raise
+        except Exception as exc:
+            raise UnrecoverableError(f"Failed to initialize '{type(self).__name__}': {exc}") from exc
 
     def get_settings(self, name=None):
         """

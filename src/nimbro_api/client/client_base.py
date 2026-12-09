@@ -93,6 +93,15 @@ class ClientBase:
         self.wrap(0, self.set_settings, default_settings if isinstance(self, CoreBase) else settings, "init")
         self._initial_settings = copy.deepcopy(self._settings)
 
+    def _finish_initialization(self, client):
+        """
+        Complete setup that requires the public client.
+
+        Args:
+            client (Client):
+                The client using this implementation. Its methods are available during this hook.
+        """
+
     def _create_logger(self, settings, *, core_settings=None):
         return Logger(settings=settings, core_settings=core_settings)
 
