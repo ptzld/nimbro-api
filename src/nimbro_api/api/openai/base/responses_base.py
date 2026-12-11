@@ -1159,6 +1159,7 @@ class ResponsesBase(ClientBase):
                 continue
             assert_type_value(obj=tool.get('name'), type_or_value=str, name=f"{location}.name")
             assert_log(expression=bool(tool['name'].strip()), message=f"Expected a non-whitespace character in {location}.name but got '{tool['name']}'.")
+            assert_log(expression=namespace is not None or tool['name'] not in ("auto", "always", "none", "text", "json"), message=f"Expected a non-reserved tool name in {location}.name but got '{tool['name']}'.")
             identifier = (namespace, tool['name'])
             assert_log(expression=identifier not in used_names, message=f"Expected a unique name in {location}.name but got duplicate '{tool['name']}'.")
             used_names.add(identifier)

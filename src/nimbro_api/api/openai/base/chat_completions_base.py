@@ -2654,6 +2654,11 @@ class ChatCompletionsBase(ClientBase):
                     message = f"Tool '{tool['function']['name']}' does not satisfy the required format: The value of key 'name' must be of type 'str' but got '{type(tool['function']['name']).__name__}'."
                     break
 
+                if tool['function']['name'] in ("auto", "always", "none", "text", "json"):
+                    success = False
+                    message = f"Tool name '{tool['function']['name']}' is reserved for a response type."
+                    break
+
                 if tool['function']['name'] in used_names:
                     success = False
                     message = f"All tools must feature a unique name - The name '{tool['function']['name']}' is featured more than once."
