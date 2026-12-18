@@ -678,9 +678,9 @@ class ResponsesBase(ClientBase):
             if self._cancel.is_set():
                 raise HttpRequestCancelled("Interrupted Responses request.")
             return True, "Received Responses API response.", result
-        except HttpRequestCancelled:
+        except HttpRequestCancelled as exc:
             if self._cancel.is_set():
-                raise ClientInterrupt("Responses API request interrupted.")
+                raise ClientInterrupt("Responses API request interrupted.") from exc
             if self._cancel.deadline is not None and time.perf_counter() >= self._cancel.deadline:
                 name = min(deadlines, key=deadlines.get)
                 return False, f"Responses API request exceeded '{name}' after '{self._settings[name]:.3f}s'.", None
