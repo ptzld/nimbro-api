@@ -358,6 +358,9 @@ class ChatCompletions(Client):
             tuple[bool, str]: A tuple containing:
                 - bool: `True` if the operation succeeded, `False` otherwise.
                 - str: A descriptive message about the operation result.
+
+        Notes:
+            - An interrupted operation fails without updating context, retrying, or logging an error.
         """
         return self._base.interrupt()
 

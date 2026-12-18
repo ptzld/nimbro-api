@@ -12,11 +12,19 @@ class UnrecoverableError(Exception):
     Custom exception raised when an operation cannot proceed due to an invalid state or arguments.
 
     Notes:
-        - This exception is primarily intended to be raised inside of 'nimbro_utils.utility.api.base_wrapper()',  which wraps most user-exposed functions.
-        - When raised within the wrapper, it signals that the wrapped function must not be considered
-          for retry and should instead return a failure response containing the raised message immediately.
+        - Raise this exception from a client method called through `ClientBase.wrap()`.
+        - After initialization, the wrapper returns a failure tuple with the exception message
+          without retrying the call.
         - While this package is generally designed to avoid raising exceptions to the user, this is
           the specific exception that may be raised in rare cases, such as during object initialization.
+    """
+
+class ClientInterrupt(UnrecoverableError):
+    """
+    Signal that a client call was explicitly interrupted.
+
+    Like `UnrecoverableError`, this prevents retries. After initialization,
+    `ClientBase.wrap()` returns a failure tuple with the interruption reason without logging an error.
     """
 
 def assert_type_value(obj, type_or_value, *, match_types=True, match_inherited_types=True, match_types_as_values=False, name="object", prefix="", logger=None):

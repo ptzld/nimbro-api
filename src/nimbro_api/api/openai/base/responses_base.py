@@ -17,7 +17,7 @@ import httpx
 from nimbro_api.client import ClientBase
 from nimbro_api.utility.io import download_file, read_as_b64, encode_b64
 from nimbro_api.utility.api import get_api_key, validate_endpoint, http_request, HttpRequestCancelled, _HttpRequestCancelEvent
-from nimbro_api.utility.misc import UnrecoverableError, assert_type_value, assert_keys, assert_log, escape, format_obj
+from nimbro_api.utility.misc import UnrecoverableError, ClientInterrupt, assert_type_value, assert_keys, assert_log, escape, format_obj
 from nimbro_api.utility.string import is_url, is_base64
 from ..utility import validate_connection, get_models
 
@@ -302,7 +302,7 @@ class ResponsesBase(ClientBase):
 
         # validate connection
         if self._cancel.is_set():
-            return False, "Responses generation interrupted before model validation.", None, None
+            raise ClientInterrupt("Responses generation interrupted before model validation.")
         success, message = self.validate_connection(api_key=api_key)
         if not success:
             return False, message, None, None
@@ -680,7 +680,7 @@ class ResponsesBase(ClientBase):
             return True, "Received Responses API response.", result
         except HttpRequestCancelled:
             if self._cancel.is_set():
-                return False, "Responses API request interrupted.", None
+                raise ClientInterrupt("Responses API request interrupted.")
             if self._cancel.deadline is not None and time.perf_counter() >= self._cancel.deadline:
                 name = min(deadlines, key=deadlines.get)
                 return False, f"Responses API request exceeded '{name}' after '{self._settings[name]:.3f}s'.", None
@@ -960,7 +960,7 @@ class ResponsesBase(ClientBase):
                 part.setdefault('filename', urlsplit(value).path.rsplit("/", 1)[-1] or "file")
                 del part['file_url']
             if self._cancel.is_set():
-                raise UnrecoverableError("Responses operation interrupted before downloading media.")
+                raise ClientInterrupt("Responses operation interrupted before downloading media.")
             success, message, value = download_file(url=value, name=media, retry=1, logger=self._logger)
             if not success:
                 raise ValueError(message)
@@ -1705,7 +1705,7 @@ class ResponsesBase(ClientBase):
 
     def prompt(self, text, reset_context, response_type):
         if self._cancel.is_set():
-            return False, "Responses generation interrupted.", None
+            raise ClientInterrupt("Responses generation interrupted.")
 
         # parse arguments
         assert_type_value(obj=text, type_or_value=[str, dict, list, None], name="argument 'text'")
@@ -1810,7 +1810,7 @@ class ResponsesBase(ClientBase):
         hosted_shell_calls = ([] if reset_context else self._hosted_shell_calls.copy()) + [context[index] for index in new_hosted_shell_indices]
         if response_type == "none":
             if not self._accept_success():
-                return False, "Responses generation interrupted.", None
+                raise ClientInterrupt("Responses generation interrupted.")
             self._pending_context = context
             self._pending_hosted_shell_calls = hosted_shell_calls
             return True, "Updated context without generating a response.", None
@@ -1939,7 +1939,7 @@ class ResponsesBase(ClientBase):
             }
         message = f"Generated response '{response['id']}' with status '{response['status']}' in '{result['usage']['duration']:.3f}s'."
         if not self._accept_success():
-            return False, "Responses generation interrupted.", None
+            raise ClientInterrupt("Responses generation interrupted.")
         logs.append(message)
         if self._settings['logger_info_response']:
             self._logger.info(response_msg)
@@ -1950,7 +1950,7 @@ class ResponsesBase(ClientBase):
     def compact(self, input_items):
         stamp = time.perf_counter()
         if self._cancel.is_set():
-            return False, "Responses compaction interrupted.", None
+            raise ClientInterrupt("Responses compaction interrupted.")
 
         # parse arguments
         assert_log(expression=self._endpoint['api_flavor'] in ["openai", "openresponses"], message=f"Expected the OpenAI or Open Responses flavor for compaction but got '{self._endpoint['api_flavor']}'.")
@@ -2002,6 +2002,6 @@ class ResponsesBase(ClientBase):
 
         # finalize response
         if not self._accept_success():
-            return False, "Responses compaction interrupted.", None
+            raise ClientInterrupt("Responses compaction interrupted.")
         message = f"Compacted context in '{time.perf_counter() - stamp:.3f}s'."
         return True, message, response

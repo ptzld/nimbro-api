@@ -430,7 +430,7 @@ class Responses(Client):
                 - str: A descriptive message about the operation result.
 
         Notes:
-            - A cancelled operation fails without updating context or retrying. The wait can include finalization and settings restoration.
+            - An interrupted operation fails without updating context, retrying, or logging an error. The wait can include finalization and settings restoration.
             - A timed-out wait does not withdraw the cancellation request. In-progress model discovery or media downloads are not cancelled.
         """
         return self._base.interrupt(wait_timeout)

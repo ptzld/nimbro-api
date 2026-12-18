@@ -4,7 +4,7 @@ import threading
 import traceback
 
 from ..utility.logger import Logger
-from ..utility.misc import UnrecoverableError, assert_type_value, assert_keys, assert_log, update_dict, format_obj, visible_len
+from ..utility.misc import UnrecoverableError, ClientInterrupt, assert_type_value, assert_keys, assert_log, update_dict, format_obj, visible_len
 
 class ClientBase:
     """
@@ -513,7 +513,9 @@ class ClientBase:
                     except BaseException as e:
                         if not isinstance(e, Exception):
                             sys.exit(f"{type(e).__name__}")
-                        if isinstance(e, UnrecoverableError):
+                        if self._initialized and isinstance(e, ClientInterrupt):
+                            response = False, str(e), *[None] * responses
+                        elif isinstance(e, UnrecoverableError):
                             if self._initialized:
                                 if attempt == 1:
                                     message = f"Unrecoverable error in '{function.__name__}()': {e}"

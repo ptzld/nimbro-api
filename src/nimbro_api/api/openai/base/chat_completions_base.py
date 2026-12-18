@@ -14,7 +14,7 @@ import multiprocessing
 from nimbro_api.client import ClientBase
 from nimbro_api.utility.io import download_file, read_as_b64, encode_b64
 from nimbro_api.utility.api import get_api_key, validate_endpoint, http_request, HttpRequestCancelled, _HttpRequestCancelEvent
-from nimbro_api.utility.misc import UnrecoverableError, assert_type_value, assert_keys, assert_log, escape, format_obj
+from nimbro_api.utility.misc import UnrecoverableError, ClientInterrupt, assert_type_value, assert_keys, assert_log, escape, format_obj
 from nimbro_api.utility.string import is_url, is_base64, extract_json
 from ..utility import validate_connection, get_models
 
@@ -816,11 +816,11 @@ class ChatCompletionsBase(ClientBase):
             # start completion thread
             self.completion_response = None
             if self._completion_interrupt_external.is_set():
-                raise UnrecoverableError("Interrupted prompt via interrupt function.")
+                raise ClientInterrupt("Interrupted prompt via interrupt function.")
             self._completion_cancel.clear()
             if self._completion_interrupt_external.is_set():
                 self._completion_cancel.set()
-                raise UnrecoverableError("Interrupted prompt via interrupt function.")
+                raise ClientInterrupt("Interrupted prompt via interrupt function.")
             self._completion_cancel.deadline = None if self._settings['timeout_completion'] is None else stamp_start + self._settings['timeout_completion']
             if self._settings['stream']:
                 self.pipe = multiprocessing.Pipe(duplex=True)
@@ -883,7 +883,7 @@ class ChatCompletionsBase(ClientBase):
                                 logs[-1] = logs[-1][:5000] + "..."
 
                             if chunk['code'] == 'INTERRUPT':
-                                interrupt = UnrecoverableError("Interrupted completion via interrupt function.")
+                                interrupt = ClientInterrupt("Interrupted completion via interrupt function.")
                             break
 
                         if chunk['code'] == "COMPLETION":
@@ -976,10 +976,10 @@ class ChatCompletionsBase(ClientBase):
                     try:
                         request_thread.join(timeout=5.0)
                     except BaseException as e:
-                        if interrupt is None:
+                        if interrupt is None or isinstance(interrupt, ClientInterrupt):
                             interrupt = e
                     else:
-                        if request_thread.is_alive() and interrupt is None:
+                        if request_thread.is_alive() and (interrupt is None or isinstance(interrupt, ClientInterrupt)):
                             message = "Completion thread did not terminate after cancelling its HTTP request."
                             self._logger.warn(message)
                             logs.append(message)
@@ -2162,7 +2162,7 @@ class ChatCompletionsBase(ClientBase):
             if n == 1:
                 for parser in self._settings['parser']:
                     if self._completion_interrupt_external.is_set():
-                        raise UnrecoverableError("Interrupted prompt via interrupt function.")
+                        raise ClientInterrupt("Interrupted prompt via interrupt function.")
                     success, message, completion, allow_retry = self.execute_parser(
                         path_or_name=parser,
                         success=success,
@@ -2179,7 +2179,7 @@ class ChatCompletionsBase(ClientBase):
             else:
                 for i, choice in enumerate(completion['choices']):
                     if self._completion_interrupt_external.is_set():
-                        raise UnrecoverableError("Interrupted prompt via interrupt function.")
+                        raise ClientInterrupt("Interrupted prompt via interrupt function.")
                     parsed_choice = copy.deepcopy(choice)
                     parsed_choice.setdefault('logs', [])
                     for parser in self._settings['parser']:
@@ -2321,7 +2321,7 @@ class ChatCompletionsBase(ClientBase):
         if self._completion_interrupt_external.is_set():
             self.is_prompting = False
             self._completion_finished.set()
-            raise UnrecoverableError("Interrupted prompt via interrupt function.")
+            raise ClientInterrupt("Interrupted prompt via interrupt function.")
 
         # save context for resetting
         self.context_dump = copy.deepcopy(self.messages)
@@ -2358,7 +2358,7 @@ class ChatCompletionsBase(ClientBase):
                     self.messages = self.context_dump
                     self.is_prompting = False
                     self._completion_finished.set()
-                    raise UnrecoverableError("Interrupted prompt via interrupt function.")
+                    raise ClientInterrupt("Interrupted prompt via interrupt function.")
                 if response_type == "none":
                     self.is_prompting = False
                     self._completion_finished.set()
@@ -2407,7 +2407,7 @@ class ChatCompletionsBase(ClientBase):
         try:
             response = self.generate_completion(response_type)
             if self._completion_interrupt_external.is_set():
-                raise UnrecoverableError("Interrupted prompt via interrupt function.")
+                raise ClientInterrupt("Interrupted prompt via interrupt function.")
         except BaseException as e:
             self._completion_cancel.set()
             if self.messages != self.context_dump:
