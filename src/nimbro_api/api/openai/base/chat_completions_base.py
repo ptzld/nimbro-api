@@ -1290,8 +1290,10 @@ class ChatCompletionsBase(ClientBase):
                     'response_format': self.response_format,
                     'n': self._settings['choices'],
                     'stream': self._settings['stream'],
-                    'chat_template_kwargs': {'enable_thinking': self._settings['reasoning_effort'] not in ["", "none"]}
                 }
+                if self._settings['reasoning_effort'] != "":
+                    data['chat_template_kwargs'] = {'enable_thinking': self._settings['reasoning_effort'] != "none"}
+
                 if len(self.tools) > 0:
                     data['tool_choice'] = self.tool_choice
                     data['parallel_tool_calls'] = self._settings['max_tool_calls'] is None or self._settings['max_tool_calls'] > 1
