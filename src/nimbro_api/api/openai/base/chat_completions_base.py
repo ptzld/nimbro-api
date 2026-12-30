@@ -2221,6 +2221,20 @@ class ChatCompletionsBase(ClientBase):
                 self._logger.debug(logs[-1])
                 call['arguments'] = r"{}"
             call['arguments'] = json.loads(call['arguments'])
+            function = next((tool['function'] for tool in self.tools if tool.get('type') == "function" and tool['function']['name'] == call['name']), {})
+            pending = [(call['arguments'], function.get('parameters', {}))]
+            while pending:
+                values, definition = pending.pop()
+                if not isinstance(values, dict) or 'properties' not in definition:
+                    continue
+                properties = definition['properties']
+                keys = [key for key in values if key in properties]
+                expected = [key for key in properties if key in values]
+                if keys != expected:
+                    logs.append(f"Expected argument order {expected} for tool-call '{call['name']}', but got {keys}.")
+                    self._logger.warn(logs[-1])
+                    break
+                pending.extend((values[key], properties[key]) for key in keys if isinstance(values[key], dict))
             choice['tools'].append(call)
         if text is not None:
             if response_type == "json":
