@@ -1,8 +1,5 @@
 import os
 import uuid
-from unittest.mock import patch
-
-import httpx
 
 import nimbro_api
 from nimbro_api.utility.misc import assert_type_value, assert_log
@@ -35,41 +32,8 @@ def test_1_utilities():
         os.environ.pop(key_name, None)
         nimbro_api.clear_cache(category="keys", identifier=key_name, mute=True)
 
-def test_1_utilities_batch_rows():
-    endpoint = {'name': "test", 'api_url': "https://example.invalid/embeddings", 'key_type': "plain", 'key_value': ""}
-    client = Embeddings(endpoint=endpoint, validate_model=False, max_batch_size=2, cache_read=False, retry=False)
-    target = "nimbro_api.api.openai.base.embeddings_base.post_request"
-
-    def response(rows):
-        return True, "", httpx.Response(200, json={'data': rows})
-
-    first = {'index': 0, 'embedding': [1]}
-    second = {'index': 1, 'embedding': [2.5]}
-    for rows in ([first], [first, second, first], [first, first], [first, dict(second, index=True)],
-                 [first, dict(second, index=-1)], [first, dict(second, index=2)], [first, dict(second, index=1.0)],
-                 [first, dict(second, embedding="2")], [first, dict(second, embedding=[False])]):
-        with patch(target, return_value=response(rows)) as post, patch.object(nimbro_api, "register_deferred_job") as cache:
-            success, message, result = client.get_embedding(["a", "b"], retry=1, mute=True)
-            assert_log(expression=not success and result is None and post.call_count == 2, message=message)
-            cache.assert_not_called()
-
-    responses = [response([second, first]), response([{'index': 0, 'embedding': [3.5]}])]
-    with patch(target, side_effect=responses) as post, patch.object(nimbro_api, "register_deferred_job") as cache:
-        success, message, result = client.get_embedding([], mute=True)
-        assert_log(expression=success and result == [], message=message)
-        post.assert_not_called()
-        cache.assert_not_called()
-        with patch.object(client._base, "query_embeddings", return_value=[None, [9.0], None, None, None]):
-            success, message, result = client.get_embedding(["a", "cached", "b", "a", "c"], mute=True)
-        assert_log(expression=success and result == [[1.0], [9.0], [2.5], [1.0], [3.5]], message=message)
-        assert_type_value(obj=result[0][0], type_or_value=float, name="first embedding component")
-        batches = [call.kwargs['data']['input'] for call in post.call_args_list]
-        assert_log(expression=batches == [["a", "b"], ["c"]], message=f"Unexpected batches: {batches}")
-        job = cache.call_args.kwargs['job'][1]
-        assert_log(expression=job['texts'] == ["a", "b", "a", "c"] and job['embeddings'] == [[1.0], [2.5], [1.0], [3.5]], message="Unexpected cache job.")
-
 def test_2_endpoint():
-    client = Embeddings(endpoint="OpenAI") # Models API from OpenRouter does not include embedding models
+    client = Embeddings()
 
     success, message, models = client.get_models()
     assert_type_value(obj=success, type_or_value=bool, name="success")

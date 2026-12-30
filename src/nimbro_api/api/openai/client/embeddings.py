@@ -12,6 +12,7 @@ default_settings = {
     'endpoints': {
         'OpenRouter': {
             'api_url': "https://openrouter.ai/api/v1/embeddings",
+            'models_url': "https://openrouter.ai/api/v1/embeddings/models",
             'key_type': "environment",
             'key_value': "OPENROUTER_API_KEY"
         },
