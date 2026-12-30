@@ -13,6 +13,24 @@ default_settings = {
             'key_type': "environment",
             'key_value': "OPENAI_API_KEY"
         },
+        'OpenRouter': {
+            'api_url': "https://openrouter.ai/api/v1/audio/speech",
+            'models_url': "https://openrouter.ai/api/v1/models?output_modalities=speech",
+            'key_type': "environment",
+            'key_value': "OPENROUTER_API_KEY"
+        },
+        'Mistral': {
+            'api_url': "https://api.mistral.ai/v1/audio/speech",
+            'models_url': "https://api.mistral.ai/v1/models",
+            'key_type': "environment",
+            'key_value': "MISTRAL_API_KEY"
+        },
+        'Groq': {
+            'api_url': "https://api.groq.com/openai/v1/audio/speech",
+            'models_url': "https://api.groq.com/openai/v1/models",
+            'key_type': "environment",
+            'key_value': "GROQ_API_KEY"
+        },
         'AIS': {
             'api_url': "https://api-code.ais.uni-bonn.de/v1/audio/speech",
             'models_url': "https://api-code.ais.uni-bonn.de/v1/models",
@@ -26,13 +44,15 @@ default_settings = {
             'key_value': "VLLM_API_KEY"
         }
     },
-    'endpoint': "OpenAI",
-    'model': "gpt-4o-mini-tts",
+    'endpoint': "OpenRouter",
+    'model': "google/gemini-3.8-flash-lite-tts",
     'validate_model': 3600,
-    'voice_presets': os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "voice_presets.json"),
-    'voice': "alloy",
+    # 'voice_presets': os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "voice_presets.json"),
+    'voice_presets': None,
+    'voice': "Kore",
     'instructions': "",
     'speed': 1.0,
+    'response_format': "wav",
     'return_path': True,
     'return_encoding': "base64",
     'cache_folder': os.path.join(get_cache_location(), "speech"),
@@ -99,7 +119,7 @@ class Speech(Client):
                 - Use `float` or `int` to set the time in seconds permitted for cached responses to be reused before requesting a new one.
                 - Use `True` to force validation, or `False` to deactivate it.
             voice_presets (str | None):
-                Path of a file containing voice presets. Use "" for the bundled presets, or `None` to disable preset lookup.
+                Path of a file containing voice presets. Use "" for the bundled OpenAI presets, or `None` to disable preset lookup.
             voice (str):
                 Voice used to generate speech. Use a supported voice directly or the name of a voice preset.
             instructions (str):
@@ -107,6 +127,8 @@ class Speech(Client):
                 Use an empty string (`str`) for no special instructions, or the name of a voice preset.
             speed (float | int):
                 Speed of the generated speech in interval (from 0.25 to 4.0).
+            response_format (str):
+                Response format in ["wav", "mp3"]. Supported values depend on the set 'model'.
             return_path (bool):
                 Return speech as file path (`str`) instead of returning the file directly according to 'return_encoding' (`str` or `bytes`).
             return_encoding (str):
@@ -234,6 +256,6 @@ class Speech(Client):
             tuple[bool, str, str | bytes | None]: A tuple containing:
                 - bool: `True` if the operation succeeded, `False` otherwise.
                 - str: A descriptive message about the operation result.
-                - str | bytes | None: The audio-file formatted according to the settings 'return_path' and 'return_encoding', or `None` if not successful.
+                - str | bytes | None: The audio-file formatted according to the settings 'response_format', 'return_path' and 'return_encoding', or `None` if not successful.
         """
         return self._base.wrap(1, self._base.get_speech, text, **kwargs)

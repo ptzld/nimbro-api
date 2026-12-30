@@ -5,7 +5,7 @@ from .api import get_api_key, validate_endpoint, HttpRequestCancelled, post_requ
 from .io import (
     download_file, read_json, write_json, read_as_b64,
     encode_b64, decode_b64, parse_image_b64, parse_audio_bytes,
-    get_cache_location, acquire_lock, release_lock
+    get_audio_filename, get_cache_location, acquire_lock, release_lock
 )
 
 from .logger import Logger

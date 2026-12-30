@@ -2,6 +2,7 @@ import os
 import time
 import json
 import threading
+from urllib.parse import urlsplit
 
 try:
     import orjson
@@ -567,6 +568,60 @@ def parse_audio_bytes(audio, *, logger=None):
         audio_file = audio
 
     return success, message, audio_file, audio_path
+
+def get_audio_filename(audio_bytes, audio_path=None):
+    """
+    Choose a file name for a multipart audio upload.
+
+    Use the original file name as-is. Only if it is missing, infer the extension
+    from the audio header so the server can identify the format.
+
+    Args:
+        audio_bytes (bytes):
+            Raw contents of the audio file.
+        audio_path (str | None, optional):
+            Local path or URL used only for its file name. URL queries and fragments are ignored.
+            Use `None` for in-memory audio. Defaults to `None`.
+
+    Raises:
+        UnrecoverableError: If input arguments are invalid.
+
+    Returns:
+        str: The original file name, a generated name such as "audio.wav", or "audio" if neither is available.
+    """
+    # parse arguments
+    assert_type_value(obj=audio_bytes, type_or_value=bytes, name="argument 'audio_bytes'")
+    assert_type_value(obj=audio_path, type_or_value=[str, None], name="argument 'audio_path'")
+
+    # preserve the original file name
+    if audio_path is not None:
+        path = urlsplit(audio_path).path if is_url(audio_path) else audio_path
+        filename = os.path.basename(path)
+        if filename:
+            return filename
+
+    # infer the file extension from the audio header
+    if audio_bytes.startswith((b"RIFF", b"RF64")) and audio_bytes[8:12] == b"WAVE":
+        return "audio.wav"
+    if audio_bytes[4:8] == b"ftyp":
+        return "audio.m4a" if audio_bytes[8:11] == b"M4A" else "audio.mp4"
+    if audio_bytes.startswith(b"fLaC"):
+        return "audio.flac"
+    if audio_bytes.startswith(b"OggS"):
+        return "audio.ogg"
+    if audio_bytes.startswith(b"\x1a\x45\xdf\xa3"):
+        return "audio.webm"
+    if audio_bytes.startswith(b"ID3"):
+        return "audio.mp3"
+
+    # MPEG audio frame header
+    if len(audio_bytes) >= 2 and audio_bytes[0] == 0xff and audio_bytes[1] & 0xe0 == 0xe0:
+        layer_bits = (audio_bytes[1] >> 1) & 3
+        if layer_bits:
+            return "audio.mp3" if layer_bits == 1 else "audio.mpga"
+        if audio_bytes[1] & 0xf0 == 0xf0:
+            return "audio.aac"
+    return "audio"
 
 def get_cache_location():
     """

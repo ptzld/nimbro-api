@@ -41,11 +41,50 @@ def test_2_endpoint():
     assert_log(expression=success, message=message)
     assert_type_value(obj=models, type_or_value=list, name="result of get_models()")
 
-def test_3_inference():
-    client = Translations()
+def _inference(**kwargs):
+    client = Translations(timeout_read=30, **kwargs)
 
-    success, message, translation = client.get_translation(os.path.join(nimbro_api.__path__[0], "test/assets/test.wav"))
+    success, message, translation = client.get_translation(audio=os.path.join(nimbro_api.__path__[0], "test", "assets", "test.wav"))
     assert_type_value(obj=success, type_or_value=bool, name="success")
     assert_type_value(obj=message, type_or_value=str, name="message")
+    endpoint = kwargs['endpoint']
+    if not success and endpoint in ["AIS", "vLLM"]:
+        if message.startswith("Failed to receive response from Translations API ") and any(
+            f": {error}(" in message for error in ["ConnectError", "ConnectTimeout"]
+        ):
+            return f"Skipped: {endpoint} endpoint is unavailable."
+        if message.startswith("Translations API ") and "responded with status code '404'" in message:
+            detail = message.partition("': ")[2]
+            if detail in ["", "'Not Found'."]:
+                return f"Skipped: {endpoint} endpoint does not serve translations."
     assert_log(expression=success, message=message)
     assert_type_value(obj=translation, type_or_value=dict, name="result of get_translation()")
+    assert_log(expression=bool(translation['text'].strip()), message="Expected nonempty translation text.")
+    return None
+
+def test_3_openai_inference():
+    return _inference(endpoint="OpenAI", model="whisper-1")
+
+def test_4_groq_inference():
+    success, _, _ = nimbro_api.get_api_key(name="GROQ_API_KEY", retry=False, mute=True)
+    if not success:
+        return "Skipped: GROQ_API_KEY is not configured."
+    return _inference(endpoint="Groq", model="whisper-large-v3")
+
+def test_5_together_ai_inference():
+    success, _, _ = nimbro_api.get_api_key(name="TOGETHER_API_KEY", retry=False, mute=True)
+    if not success:
+        return "Skipped: TOGETHER_API_KEY is not configured."
+    return _inference(endpoint="Together AI", model="openai/whisper-large-v3")
+
+def test_6_ais_inference():
+    success, _, _ = nimbro_api.get_api_key(name="AIS_API_KEY", retry=False, mute=True)
+    if not success:
+        return "Skipped: AIS_API_KEY is not configured."
+    return _inference(endpoint="AIS", model="openai/whisper-large-v3", validate_model=False)
+
+def test_7_vllm_inference():
+    success, _, _ = nimbro_api.get_api_key(name="VLLM_API_KEY", retry=False, mute=True)
+    if not success:
+        return "Skipped: VLLM_API_KEY is not configured."
+    return _inference(endpoint="vLLM", model="openai/whisper-large-v3", validate_model=False)

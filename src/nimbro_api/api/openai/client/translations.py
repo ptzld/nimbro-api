@@ -10,6 +10,17 @@ default_settings = {
             'key_type': "environment",
             'key_value': "OPENAI_API_KEY"
         },
+        'Groq': {
+            'api_url': "https://api.groq.com/openai/v1/audio/translations",
+            'models_url': "https://api.groq.com/openai/v1/models",
+            'key_type': "environment",
+            'key_value': "GROQ_API_KEY"
+        },
+        'Together AI': {
+            'api_url': "https://api.together.ai/v1/audio/translations",
+            'key_type': "environment",
+            'key_value': "TOGETHER_API_KEY"
+        },
         'AIS': {
             'api_url': "https://api-code.ais.uni-bonn.de/v1/audio/translations",
             'models_url': "https://api-code.ais.uni-bonn.de/v1/models",
@@ -93,7 +104,7 @@ class Translations(Client):
             prompt (str):
                 Guide the model's style in English, or use an empty string for default behavior.
             response_format (str):
-                Response format in ["json", "verbose_json", "text", "srt", "vtt"].
+                Response format in ["json", "verbose_json", "text", "srt", "vtt"]. Supported values depend on the set 'model'.
             timeout_connect (float | int | None):
                 Time in seconds waited for connecting to the 'endpoint', or `None` to wait indefinitely.
                 Numeric values must be positive and finite.
@@ -192,7 +203,7 @@ class Translations(Client):
         Args:
             audio (str | bytes):
                 The audio file to be translated as a local path, URL, Base64 encoding (all `str`), or raw `bytes`.
-                Supported types: [flac, mp3, mp4, mpeg, mpga, m4a, ogg, wav, webm].
+                Supported types: [flac, mp3, mp4, mpeg, mpga, m4a, ogg, wav, webm], depending on the set 'endpoint'.
             **kwargs:
                 All settings (see `get_settings()`) can also be configured via keyword arguments from here.
                 Additionally, special keyword arguments can be passed to `wrap()`:

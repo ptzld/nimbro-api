@@ -1,9 +1,8 @@
-import os
 import sys
 import time
 
 from nimbro_api.client import ClientBase
-from nimbro_api.utility.io import parse_audio_bytes
+from nimbro_api.utility.io import parse_audio_bytes, get_audio_filename
 from nimbro_api.utility.api import get_api_key, validate_endpoint, post_request
 from nimbro_api.utility.misc import UnrecoverableError, assert_type_value, assert_log, format_obj
 from ..utility import validate_connection, get_models
@@ -123,6 +122,7 @@ class TranscriptionsBase(ClientBase):
             data['language'] = self._settings['input_language']
         if self._settings['prompt'] != "":
             data['prompt'] = self._settings['prompt']
+        filename = get_audio_filename(audio_bytes=audio_file, audio_path=audio_path)
 
         # use API
         success, message, transcription = post_request(
@@ -130,7 +130,7 @@ class TranscriptionsBase(ClientBase):
             api_url=self._endpoint['api_url'],
             headers=headers,
             data=data,
-            files={'file': ("" if audio_path is None else os.path.basename(audio_path), audio_file)},
+            files={'file': (filename, audio_file)},
             timeout=(self._settings['timeout_connect'], self._settings['timeout_read']),
             logger=self._logger
         )

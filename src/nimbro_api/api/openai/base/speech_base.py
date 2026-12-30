@@ -8,7 +8,7 @@ from pathlib import Path
 
 import nimbro_api
 from nimbro_api.client import ClientBase
-from nimbro_api.utility.io import read_json, write_json, encode_b64, get_cache_location, acquire_lock, release_lock
+from nimbro_api.utility.io import read_json, write_json, encode_b64, decode_b64, get_cache_location, acquire_lock, release_lock
 from nimbro_api.utility.api import get_api_key, validate_endpoint, post_request
 from nimbro_api.utility.misc import UnrecoverableError, assert_type_value, assert_keys, assert_log
 from ..utility import validate_connection, get_models
@@ -106,6 +106,10 @@ class SpeechBase(ClientBase):
             message=f"Expected setting 'speed' to be in interval [{speed_range[0]}, {speed_range[1]}] but got '{settings['speed']}'."
         )
         settings['speed'] = float(settings['speed'])
+
+        # response_format
+        supported_formats = ["wav", "mp3"]
+        assert_type_value(obj=settings['response_format'], type_or_value=supported_formats, name="setting 'response_format'")
 
         # return_path
         assert_type_value(obj=settings['return_path'], type_or_value=bool, name="setting 'return_path'")
@@ -217,10 +221,16 @@ class SpeechBase(ClientBase):
                                 if str(self._settings['speed']) in index[self._settings['endpoint']][self._settings['model']][self._settings['voice']]:
                                     assert_type_value(obj=index[self._settings['endpoint']][self._settings['model']][self._settings['voice']][str(self._settings['speed'])], type_or_value=dict, name=f"value of cache-index key '{self._settings['speed']}'")
                                     if self._settings['instructions'] in index[self._settings['endpoint']][self._settings['model']][self._settings['voice']][str(self._settings['speed'])]:
-                                        assert_type_value(obj=index[self._settings['endpoint']][self._settings['model']][self._settings['voice']][str(self._settings['speed'])][self._settings['instructions']], type_or_value=dict, name=f"value of cache-index key '{self._settings['instructions']}'")
-                                        if text in index[self._settings['endpoint']][self._settings['model']][self._settings['voice']][str(self._settings['speed'])][self._settings['instructions']]:
-                                            assert_type_value(obj=index[self._settings['endpoint']][self._settings['model']][self._settings['voice']][str(self._settings['speed'])][self._settings['instructions']][text], type_or_value=str, name=f"value of cache-index key '{text}'")
-                                            speech_file = index[self._settings['endpoint']][self._settings['model']][self._settings['voice']][str(self._settings['speed'])][self._settings['instructions']][text]
+                                        entries = index[self._settings['endpoint']][self._settings['model']][self._settings['voice']][str(self._settings['speed'])][self._settings['instructions']]
+                                        assert_type_value(obj=entries, type_or_value=dict, name=f"value of cache-index key '{self._settings['instructions']}'")
+                                        files = entries.get(text, {})
+                                        # Legacy compatibility: treat a filename stored directly under the text as WAV.
+                                        if isinstance(files, str):
+                                            files = {'wav': files}
+                                        assert_type_value(obj=files, type_or_value=dict, name=f"value of cache-index key '{text}'")
+                                        if self._settings['response_format'] in files:
+                                            speech_file = files[self._settings['response_format']]
+                                            assert_type_value(obj=speech_file, type_or_value=str, name=f"value of cache-index key '{self._settings['response_format']}'")
                 except UnrecoverableError as e:
                     self._logger.warn(f"Cache-index '{cache_path}' is corrupted: {e}")
                 else:
@@ -258,7 +268,7 @@ class SpeechBase(ClientBase):
     def cache_speech(self, **job):
         # validate job
         try:
-            assert_keys(obj=job, keys=['type', 'folder', 'index', 'file', 'endpoint', 'model', 'voice', 'instructions', 'speed', 'text', 'speech'], mode="match", name="job")
+            assert_keys(obj=job, keys=['type', 'folder', 'index', 'file', 'endpoint', 'model', 'voice', 'instructions', 'speed', 'response_format', 'text', 'speech'], mode="match", name="job")
             assert_type_value(obj=job['folder'], type_or_value=str, name="cache-job key 'folder'")
             assert_type_value(obj=job['index'], type_or_value=str, name="cache-job key 'index'")
             assert_type_value(obj=job['file'], type_or_value=str, name="cache-job key 'file'")
@@ -267,6 +277,7 @@ class SpeechBase(ClientBase):
             assert_type_value(obj=job['voice'], type_or_value=str, name="cache-job key 'voice'")
             assert_type_value(obj=job['instructions'], type_or_value=str, name="cache-job key 'instructions'")
             assert_type_value(obj=job['speed'], type_or_value=float, name="cache-job key 'speed'")
+            assert_type_value(obj=job['response_format'], type_or_value=["wav", "mp3"], name="cache-job key 'response_format'")
             assert_type_value(obj=job['text'], type_or_value=str, name="cache-job key 'text'")
             assert_type_value(obj=job['speech'], type_or_value=[bytes, None], name="cache-job key 'speech'")
         except UnrecoverableError as e:
@@ -350,18 +361,22 @@ class SpeechBase(ClientBase):
                 else:
                     cache[job['endpoint']][job['model']][job['voice']][job['speed']][job['instructions']] = {}
 
-                if job['text'] in cache[job['endpoint']][job['model']][job['voice']][job['speed']][job['instructions']]:
-                    assert_type_value(obj=cache[job['endpoint']][job['model']][job['voice']][job['speed']][job['instructions']][job['text']], type_or_value=str, name=f"value of cache-index key '{job['text']}'")
-                    now = cache[job['endpoint']][job['model']][job['voice']][job['speed']][job['instructions']][job['text']]
+                entries = cache[job['endpoint']][job['model']][job['voice']][job['speed']][job['instructions']]
+                files = entries.get(job['text'], {})
+                # Legacy compatibility: preserve the old WAV filename when writing the format map.
+                if isinstance(files, str):
+                    files = {'wav': files}
+                assert_type_value(obj=files, type_or_value=dict, name=f"value of cache-index key '{job['text']}'")
+                if job['response_format'] in files:
+                    now = files[job['response_format']]
+                    assert_type_value(obj=now, type_or_value=str, name=f"value of cache-index key '{job['response_format']}'")
                     if now == job['file']:
                         self._logger.debug(f"Aborting redundant cache-job for file '{job['file']}'.")
                         release_lock(lock_resource)
                         return
                     self._logger.warn(f"Updating entry in cache-index '{index_path}' from '{now}' to '{job['file']}'.")
-                else:
-                    cache[job['endpoint']][job['model']][job['voice']][job['speed']][job['instructions']][job['text']] = {}
-
-                cache[job['endpoint']][job['model']][job['voice']][job['speed']][job['instructions']][job['text']] = job['file']
+                files[job['response_format']] = job['file']
+                entries[job['text']] = files
             except UnrecoverableError as e:
                 success = False
                 message = f"Cache-index '{index_path}' is corrupted: {e}"
@@ -449,9 +464,10 @@ class SpeechBase(ClientBase):
             'input': text,
             'model': self._settings['model'],
             'voice': self._settings['voice'],
-            'speed': self._settings['speed'],
-            'response_format': "wav"
+            'response_format': self._settings['response_format']
         }
+        if self._settings['speed'] != 1.0:
+            data['speed'] = self._settings['speed']
         if self._settings['instructions'] != "":
             data['instructions'] = self._settings['instructions']
 
@@ -468,19 +484,22 @@ class SpeechBase(ClientBase):
         # parse response
         if success:
             try:
-                response.json()
+                payload = response.json()
             except Exception:
                 speech_bytes = response.content
             else:
-                success = False
-                message = "Expected audio data from Speech API but received a JSON response."
+                if isinstance(payload, dict) and isinstance(payload.get('audio_data'), str) and payload['audio_data']:
+                    success, message, speech_bytes = decode_b64(string=payload['audio_data'], name="speech audio", logger=self._logger)
+                else:
+                    success = False
+                    message = "Expected Base64 audio in key 'audio_data' of Speech API JSON response."
 
         # generate file name and path
         if success:
             if self._settings['cache_write'] or self._settings['return_path']:
                 date = datetime.datetime.now().strftime("%Y_%m_%d_T_%H_%M_%S_%f")
                 suffix = ''.join(random.choices(string.ascii_letters, k=4))
-                speech_file = f"{date}_{suffix}.wav"
+                speech_file = f"{date}_{suffix}.{self._settings['response_format']}"
                 speech_path = os.path.join(self._settings['cache_folder'], speech_file)
 
         # convert to target encoding
@@ -531,6 +550,7 @@ class SpeechBase(ClientBase):
                     'voice': self._settings['voice'],
                     'instructions': self._settings['instructions'],
                     'speed': self._settings['speed'],
+                    'response_format': self._settings['response_format'],
                     'text': text,
                     'speech': None if self._settings['return_path'] else speech_bytes
                 }
