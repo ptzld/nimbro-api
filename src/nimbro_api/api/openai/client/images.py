@@ -12,14 +12,27 @@ default_settings = {
             'models_url': "https://api.openai.com/v1/models",
             'key_type': "environment",
             'key_value': "OPENAI_API_KEY"
+        },
+        'OpenRouter': {
+            'api_url': "https://openrouter.ai/api/v1/images/generations",
+            'models_url': "https://openrouter.ai/api/v1/images/models",
+            'key_type': "environment",
+            'key_value': "OPENROUTER_API_KEY"
+        },
+        'vLLM': {
+            'api_url': "http://localhost:8000/v1/images/generations",
+            'models_url': "http://localhost:8000/v1/models",
+            'key_type': "environment",
+            'key_value': "VLLM_API_KEY"
         }
     },
-    'endpoint': "OpenAI",
-    'model': "gpt-image-2",
+    'endpoint': "OpenRouter",
+    'model': "google/gemini-nano-banana-3",
     'validate_model': 3600,
-    'quality': "high",
+    'quality': "",
     'style': "",
-    'size': "1024x1024",
+    'size': "",
+    'output_format': "",
     'return_path': True,
     'return_encoding': "base64",
     'cache_folder': os.path.join(get_cache_location(), "images"),
@@ -27,14 +40,14 @@ default_settings = {
     'cache_read': 30.0,
     'cache_write': True,
     'timeout_connect': 2.0,
-    'timeout_read': 60.0
+    'timeout_read': 180.0
 }
 
 class Images(Client):
     """
     This is an implementation of OpenAI's v1 Images API (https://developers.openai.com/api/reference/resources/images/methods/generate),
-    with sensible default settings and behaviors throughout, extensive capabilities for configuring endpoints
-    and models, managing connections, converting image encodings, caching responses, and logging.
+    with sensible default settings and behaviors throughout, extensive capabilities for configuring endpoints and models,
+    managing connections, converting image encodings, caching responses, and logging.
     """
 
     def __init__(self, settings=None, **kwargs):
@@ -86,13 +99,17 @@ class Images(Client):
                 - Use `float` or `int` to set the time in seconds permitted for cached responses to be reused before requesting a new one.
                 - Use `True` to force validation, or `False` to deactivate it.
             quality (str):
-                Model quality parameter. Supported values depend on the set 'model'.
+                Output quality. Supported values depend on the set 'model'. Use "" to let the provider choose.
             style (str):
-                Model style parameter. Supported values depend on the set 'model'.
+                Legacy style parameter for compatible endpoints. Use "" to omit it.
             size (str):
-                Model size parameter. Supported values depend on the set 'model'.
+                Output size, such as "1024x1024". Supported values depend on the set 'endpoint' and 'model'.
+                Use "" to let the provider choose.
+            output_format (str):
+                Output format in ["png", "jpeg", "webp"]. Supported values depend on the set 'endpoint' and 'model'.
+                Use "" to accept the provider's default. Saved files use the format of the returned image.
             return_path (bool):
-                Return images as file path (`str`) instead of returning the file directly according to 'return_encoding' (`str` or `bytes`).
+                Return the image as a file path (`str`) instead of returning the file directly according to 'return_encoding' (`str` or `bytes`).
             return_encoding (str):
                 File encoding when not using 'return_path'. Use "bytes" for returning `bytes` or "base64" for a Base64 encoding (`str`).
             cache_folder (str | None):
@@ -218,6 +235,6 @@ class Images(Client):
             tuple[bool, str, str | bytes | None]: A tuple containing:
                 - bool: `True` if the operation succeeded, `False` otherwise.
                 - str: A descriptive message about the operation result.
-                - str | bytes | None: The image-file formatted according to the settings 'return_path' and 'return_encoding', or `None` if not successful.
+                - str | bytes | None: The image-file formatted according to the settings 'output_format', 'return_path' and 'return_encoding', or `None` if not successful.
         """
         return self._base.wrap(1, self._base.get_image, prompt, **kwargs)

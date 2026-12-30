@@ -53,22 +53,18 @@ class ImagesBase(ClientBase):
                 message=f"Expected setting 'validate_model' provided as '{type(settings['validate_model']).__name__}' to be non-negative but got '{settings['validate_model']}'."
             )
 
-        # quality, style, size
+        # quality
         assert_type_value(obj=settings['quality'], type_or_value=str, name="setting 'quality'")
+
+        # style
         assert_type_value(obj=settings['style'], type_or_value=str, name="setting 'style'")
+
+        # size
         assert_type_value(obj=settings['size'], type_or_value=str, name="setting 'size'")
-        if "gpt-image" in settings['model']:
-            assert_type_value(obj=settings['quality'], type_or_value=["auto", "high", "medium", "low"], name=f"setting 'quality' for model '{settings['model']}'")
-            assert_type_value(obj=settings['style'], type_or_value="", name=f"setting 'style' for model '{settings['model']}'")
-            assert_type_value(obj=settings['size'], type_or_value=["auto", "1024x1024", "1536x1024", "1024x1536"], name=f"setting 'size' for model '{settings['model']}'")
-        elif settings['model'] == "dall-e-3":
-            assert_type_value(obj=settings['quality'], type_or_value=["auto", "hd", "standard"], name=f"setting 'quality' for model '{settings['model']}'")
-            assert_type_value(obj=settings['style'], type_or_value=["vivid", "natural"], name=f"setting 'style' for model '{settings['model']}'")
-            assert_type_value(obj=settings['size'], type_or_value=["1024x1024", "1792x1024", "1024x1792"], name=f"setting 'size' for model '{settings['model']}'")
-        elif settings['model'] == "dall-e-2":
-            assert_type_value(obj=settings['quality'], type_or_value="", name=f"setting 'quality' for model '{settings['model']}'")
-            assert_type_value(obj=settings['style'], type_or_value="", name=f"setting 'style' for model '{settings['model']}'")
-            assert_type_value(obj=settings['size'], type_or_value=["256x256", "512x512", "1024x1024"], name=f"setting 'size' for model '{settings['model']}'")
+
+        # output_format
+        supported_formats = ["", "png", "jpeg", "webp"]
+        assert_type_value(obj=settings['output_format'], type_or_value=supported_formats, name="setting 'output_format'")
 
         # return_path
         assert_type_value(obj=settings['return_path'], type_or_value=bool, name="setting 'return_path'")
@@ -179,10 +175,17 @@ class ImagesBase(ClientBase):
                                 if self._settings['style'] in index[self._settings['endpoint']][self._settings['model']][self._settings['quality']]:
                                     assert_type_value(obj=index[self._settings['endpoint']][self._settings['model']][self._settings['quality']][self._settings['style']], type_or_value=dict, name=f"value of cache-index key '{self._settings['style']}'")
                                     if self._settings['size'] in index[self._settings['endpoint']][self._settings['model']][self._settings['quality']][self._settings['style']]:
-                                        assert_type_value(obj=index[self._settings['endpoint']][self._settings['model']][self._settings['quality']][self._settings['style']][self._settings['size']], type_or_value=dict, name=f"value of cache-index key '{self._settings['size']}'")
-                                        if prompt in index[self._settings['endpoint']][self._settings['model']][self._settings['quality']][self._settings['style']][self._settings['size']]:
-                                            assert_type_value(obj=index[self._settings['endpoint']][self._settings['model']][self._settings['quality']][self._settings['style']][self._settings['size']][prompt], type_or_value=str, name=f"value of cache-index key '{prompt}'")
-                                            image_file = index[self._settings['endpoint']][self._settings['model']][self._settings['quality']][self._settings['style']][self._settings['size']][prompt]
+                                        entries = index[self._settings['endpoint']][self._settings['model']][self._settings['quality']][self._settings['style']][self._settings['size']]
+                                        assert_type_value(obj=entries, type_or_value=dict, name=f"value of cache-index key '{self._settings['size']}'")
+                                        files = entries.get(prompt, {})
+                                        # Legacy compatibility: a bare filename belongs to the default format.
+                                        if isinstance(files, str):
+                                            files = {'': files}
+                                        assert_type_value(obj=files, type_or_value=dict, name=f"value of cache-index key '{prompt}'")
+                                        output_format = self._settings['output_format']
+                                        if output_format in files:
+                                            assert_type_value(obj=files[output_format], type_or_value=str, name=f"value of cache-index key '{output_format}'")
+                                            image_file = files[output_format]
                 except UnrecoverableError as e:
                     self._logger.warn(f"Cache-index '{cache_path}' is corrupted: {e}")
                 else:
@@ -220,7 +223,7 @@ class ImagesBase(ClientBase):
     def cache_image(self, **job):
         # validate job
         try:
-            assert_keys(obj=job, keys=['type', 'folder', 'index', 'file', 'endpoint', 'model', 'quality', 'style', 'size', 'prompt', 'image'], mode="match", name="job")
+            assert_keys(obj=job, keys=['type', 'folder', 'index', 'file', 'endpoint', 'model', 'quality', 'style', 'size', 'output_format', 'prompt', 'image'], mode="match", name="job")
             assert_type_value(obj=job['folder'], type_or_value=str, name="cache-job key 'folder'")
             assert_type_value(obj=job['index'], type_or_value=str, name="cache-job key 'index'")
             assert_type_value(obj=job['file'], type_or_value=str, name="cache-job key 'file'")
@@ -229,8 +232,9 @@ class ImagesBase(ClientBase):
             assert_type_value(obj=job['quality'], type_or_value=str, name="cache-job key 'quality'")
             assert_type_value(obj=job['style'], type_or_value=str, name="cache-job key 'style'")
             assert_type_value(obj=job['size'], type_or_value=str, name="cache-job key 'size'")
+            assert_type_value(obj=job['output_format'], type_or_value=["", "png", "jpeg", "webp"], name="cache-job key 'output_format'")
             assert_type_value(obj=job['prompt'], type_or_value=str, name="cache-job key 'prompt'")
-            assert_type_value(obj=job['image'], type_or_value=[str, bytes, None], name="cache-job key 'image'")
+            assert_type_value(obj=job['image'], type_or_value=[bytes, None], name="cache-job key 'image'")
         except UnrecoverableError as e:
             success = False
             message = f"Job arguments are invalid: {e}"
@@ -242,19 +246,13 @@ class ImagesBase(ClientBase):
             if not os.path.exists(job['folder']):
                 self._logger.debug(f"Creating cache directory '{job['folder']}'.")
                 try:
-                    os.makedirs(job['folder'])
-                except Exception as e:
+                    os.makedirs(job['folder'], exist_ok=True)
+                except OSError as e:
                     success = False
                     message = f"Failed to create directory '{job['folder']}': {repr(e)}"
             elif not os.path.isdir(job['folder']):
                 success = False
                 message = f"Expected path '{job['folder']}' to either not exist or be a directory."
-
-        # decode base64 to bytes
-        if success and isinstance(job['image'], str):
-            success, message, job['image'] = decode_b64(string=job['image'], name="image", logger=self._logger)
-            if success:
-                self._logger.debug(message)
 
         # write image file
         if success and job['image'] is not None:
@@ -316,18 +314,23 @@ class ImagesBase(ClientBase):
                 else:
                     cache[job['endpoint']][job['model']][job['quality']][job['style']][job['size']] = {}
 
-                if job['prompt'] in cache[job['endpoint']][job['model']][job['quality']][job['style']][job['size']]:
-                    assert_type_value(obj=cache[job['endpoint']][job['model']][job['quality']][job['style']][job['size']][job['prompt']], type_or_value=str, name=f"value of cache-index key '{job['prompt']}'")
-                    now = cache[job['endpoint']][job['model']][job['quality']][job['style']][job['size']][job['prompt']]
+                entries = cache[job['endpoint']][job['model']][job['quality']][job['style']][job['size']]
+                files = entries.get(job['prompt'], {})
+                # Legacy compatibility: preserve the old filename under the default format.
+                if isinstance(files, str):
+                    files = {'': files}
+                assert_type_value(obj=files, type_or_value=dict, name=f"value of cache-index key '{job['prompt']}'")
+                output_format = job['output_format']
+                if output_format in files:
+                    now = files[output_format]
+                    assert_type_value(obj=now, type_or_value=str, name=f"value of cache-index key '{output_format}'")
                     if now == job['file']:
                         self._logger.debug(f"Aborting redundant cache-job for file '{job['file']}'.")
                         release_lock(lock_resource)
                         return
                     self._logger.warn(f"Updating entry in cache-index '{index_path}' from '{now}' to '{job['file']}'.")
-                else:
-                    cache[job['endpoint']][job['model']][job['quality']][job['style']][job['size']][job['prompt']] = {}
-
-                cache[job['endpoint']][job['model']][job['quality']][job['style']][job['size']][job['prompt']] = job['file']
+                files[output_format] = job['file']
+                entries[job['prompt']] = files
             except UnrecoverableError as e:
                 success = False
                 message = f"Cache-index '{index_path}' is corrupted: {e}"
@@ -413,22 +416,16 @@ class ImagesBase(ClientBase):
             del headers['Authorization']
         data = {
             'prompt': prompt,
-            'model': self._settings['model'],
-            'size': self._settings['size'],
-            'n': 1
+            'model': self._settings['model']
         }
-        if "gpt-image" in self._settings['model']:
+        if self._settings['quality'] != "":
             data['quality'] = self._settings['quality']
-            data['background'] = "auto"
-            data['moderation'] = "low"
-            data['output_format'] = "png"
-            data['stream'] = False
-        elif self._settings['model'] == "dall-e-3":
-            data['quality'] = self._settings['quality']
+        if self._settings['style'] != "":
             data['style'] = self._settings['style']
-            data['response_format'] = "b64_json"
-        else:
-            data['response_format'] = "b64_json"
+        if self._settings['size'] != "":
+            data['size'] = self._settings['size']
+        if self._settings['output_format'] != "":
+            data['output_format'] = self._settings['output_format']
 
         # use API
         success, message, response = post_request(
@@ -443,66 +440,77 @@ class ImagesBase(ClientBase):
         # parse response
         if success:
             try:
-                response = response.json()
-                # self._logger.warn(f"Keys: {response.keys()}")                                  # [2025-11-17T18:08:57.624515]: Keys: dict_keys(['created', 'data'])
-                # self._logger.warn(f"Created: {response['created']}")                           # [2025-11-17T18:08:57.624515]: Created: 1763399336
-                # self._logger.warn(f"type(response['data']): {type(response['data'])}")         # [2025-11-17T18:08:57.624515]: type(response['data']): <class 'list'>
-                # self._logger.warn(f"len(response['data']): {len(response['data'])}")           # [2025-11-17T18:08:57.624515]: len(response['data']): 1
-                # self._logger.warn(f"type(response['data'][0]): {type(response['data'][0])}")   # [2025-11-17T18:08:57.624515]: type(response['data'][0]): <class 'dict'>
-                # self._logger.warn(f"response['data'][0].keys(): {response['data'][0].keys()}") # [2025-11-17T18:08:57.624515]: response['data'][0].keys(): dict_keys(['b64_json'])
-                image_b64 = response['data'][0]['b64_json']
+                payload = response.json()
+                assert_type_value(obj=payload, type_or_value=dict, name="Images API response")
+                entries = payload.get('data')
+                assert_type_value(obj=entries, type_or_value=list, name="key 'data' in image response")
+                assert_log(expression=len(entries) > 0, message="Expected at least one entry in key 'data' of image response.")
+                entry = entries[0]
+                assert_type_value(obj=entry, type_or_value=dict, name="first entry in key 'data' of image response")
+                image_b64 = entry.get('b64_json')
                 assert_type_value(obj=image_b64, type_or_value=str, name="key 'b64_json' in image response")
-            except Exception as e:
+            except (ValueError, UnrecoverableError) as e:
                 success = False
                 message = f"Failed to parse response from Images API '{self._endpoint['api_url']}': {repr(e)}"
+            else:
+                success, message, image_bytes = decode_b64(string=image_b64, name="generated image", logger=self._logger)
+
+        # determine image format
+        output_format = self._settings['output_format']
+        if success:
+            if image_bytes.startswith(b"\x89PNG\r\n\x1a\n"):
+                image_format = "png"
+            elif image_bytes.startswith(b"\xff\xd8\xff"):
+                image_format = "jpeg"
+            elif image_bytes.startswith(b"RIFF") and image_bytes[8:12] == b"WEBP":
+                image_format = "webp"
+            else:
+                success = False
+                message = "Expected the Images API to return a PNG, JPEG, or WebP image."
+            if success and output_format not in {"", image_format}:
+                success = False
+                message = f"Expected image format '{output_format}' but got '{image_format}'."
 
         # generate file name and path
-        if success:
-            if self._settings['cache_write'] or self._settings['return_path']:
-                date = datetime.datetime.now().strftime("%Y_%m_%d_T_%H_%M_%S_%f")
-                suffix = ''.join(random.choices(string.ascii_letters, k=4))
-                image_file = f"{date}_{suffix}.png"
-                image_path = os.path.join(self._settings['cache_folder'], image_file)
+        if success and (self._settings['cache_write'] or self._settings['return_path']):
+            date = datetime.datetime.now().strftime("%Y_%m_%d_T_%H_%M_%S_%f")
+            suffix = ''.join(random.choices(string.ascii_letters, k=4))
+            image_file = f"{date}_{suffix}.{image_format}"
+            image_path = os.path.join(self._settings['cache_folder'], image_file)
 
         # convert to target encoding
         if success:
-            if self._settings['return_path'] or self._settings['return_encoding'] == "bytes":
-                success, _message, image_bytes = decode_b64(string=image_b64, name="image", logger=self._logger) # TODO mute error
-                if not success:
-                    message = _message
-                else:
-                    if self._settings['return_path']:
-                        # create cache folder
-                        if not os.path.exists(self._settings['cache_folder']):
-                            self._logger.debug(f"Creating directory '{self._settings['cache_folder']}'.")
-                            try:
-                                os.makedirs(self._settings['cache_folder'])
-                            except Exception as e:
-                                success = False
-                                message = f"Failed to create directory '{self._settings['cache_folder']}': {repr(e)}"
-                        elif not os.path.isdir(self._settings['cache_folder']):
-                            success = False
-                            message = f"Expected path '{self._settings['cache_folder']}' to either not exist or be a directory."
-                        # save file
-                        if success:
-                            self._logger.debug(f"Writing generated image to file '{image_path}'.")
-                            try:
-                                with open(image_path, mode='bw') as f:
-                                    f.write(image_bytes)
-                            except Exception as e:
-                                success = False
-                                message = f"Failed to write generated image to file '{image_path}': {repr(e)}"
-                            else:
-                                image = image_path
-                    elif self._settings['return_encoding'] == "bytes":
-                        image = image_bytes
+            if self._settings['return_path']:
+                # create cache folder
+                if not os.path.exists(self._settings['cache_folder']):
+                    self._logger.debug(f"Creating directory '{self._settings['cache_folder']}'.")
+                    try:
+                        os.makedirs(self._settings['cache_folder'], exist_ok=True)
+                    except OSError as e:
+                        success = False
+                        message = f"Failed to create directory '{self._settings['cache_folder']}': {repr(e)}"
+                elif not os.path.isdir(self._settings['cache_folder']):
+                    success = False
+                    message = f"Expected path '{self._settings['cache_folder']}' to either not exist or be a directory."
+                # save file
+                if success:
+                    self._logger.debug(f"Writing generated image to file '{image_path}'.")
+                    try:
+                        with open(image_path, mode='bw') as f:
+                            f.write(image_bytes)
+                    except OSError as e:
+                        success = False
+                        message = f"Failed to write generated image to file '{image_path}': {repr(e)}"
                     else:
-                        raise NotImplementedError(f"Unknown encoding '{self._settings['return_encoding']}'.")
+                        image = image_path
+            elif self._settings['return_encoding'] == "bytes":
+                image = image_bytes
             elif self._settings['return_encoding'] == "base64":
                 image = image_b64
             else:
                 raise NotImplementedError(f"Unknown encoding '{self._settings['return_encoding']}'.")
 
+        # finalize response
         if success:
             message = f"Generated image in '{time.perf_counter() - stamp:.3f}s': '{prompt}'"
             if self._settings['cache_write']:
@@ -517,8 +525,9 @@ class ImagesBase(ClientBase):
                     'quality': self._settings['quality'],
                     'style': self._settings['style'],
                     'size': self._settings['size'],
+                    'output_format': output_format,
                     'prompt': prompt,
-                    'image': None if self._settings['return_path'] else image
+                    'image': None if self._settings['return_path'] else image_bytes
                 }
                 nimbro_api.register_deferred_job(job=(self.cache_image, cache_job), mute=True)
         else:
